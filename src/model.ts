@@ -247,3 +247,10 @@ export function duplicateSel(g: Garden, sel: Selection, year: number): Selection
 export function newPlantType(): PlantType {
   return { id: uid("pl"), name: "New plant", family: "Unknown", spreadIn: 12, heightIn: 24, perennial: false, climber: false, sun: "full", color: "#66bb6a" };
 }
+
+/** Ground height (inches above the front-yard level) at a point: the highest grade that contains it. */
+export function groundAt(g: Garden, p: Pt): number {
+  let h = 0;
+  for (const gr of g.lot.grades ?? []) if (gr.heightIn > h && pointInPolygon(p, gr.outline)) h = gr.heightIn;
+  return h;
+}

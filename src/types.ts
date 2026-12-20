@@ -36,6 +36,16 @@ export interface Lot {
   depth: number; // north–south (y)
   street?: "east" | "west" | "north" | "south";
   fences: Fence[];
+  /** Parts of the yard that sit higher than the rest (e.g. the back yard behind the lip). */
+  grades?: Grade[];
+}
+
+export interface Grade {
+  id: string;
+  label?: string;
+  outline: Pt[];
+  /** Height above the main (front) yard level, inches. */
+  heightIn: number;
 }
 
 export interface Fence {

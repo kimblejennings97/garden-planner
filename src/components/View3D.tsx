@@ -6,7 +6,7 @@ import { Line, OrbitControls, Sky } from "@react-three/drei";
 import { tex, type TexName } from "../textures";
 import * as THREE from "three";
 import type { Area, Garden, Pt, Selection, Structure, Tree, Walkway } from "../types";
-import { areaMetrics, areaPolygon, isActive, plantMap, season, selPoints, stones } from "../model";
+import { areaMetrics, areaPolygon, groundAt, isActive, plantMap, season, selPoints, stones } from "../model";
 import { phaseOf } from "../calendar";
 import { buildPlant, buildTreeCrown } from "../plants3d";
 import type { Phase, Placement, PlantType } from "../types";
@@ -286,7 +286,7 @@ function Labels({ g, year, areaSun }: { g: Garden; year: number; areaSun: Map<st
         const c = areaMetrics(a).center;
         const s = areaSun?.get(a.id);
         return (
-          <TextSprite key={a.id} text={`${a.code}${s ? ` · ${s.avg.toFixed(1)} h` : ""}`} position={[c.x * FT, (bedTop(a) + (tallest.get(a.id) ?? 0)) * FT + 1.5, c.y * FT]} />
+          <TextSprite key={a.id} text={`${a.code}${s ? ` · ${s.avg.toFixed(1)} h` : ""}`} position={[c.x * FT, (groundAt(g, c) + bedTop(a) + (tallest.get(a.id) ?? 0)) * FT + 1.5, c.y * FT]} />
         );
       })}
     </>
@@ -333,6 +333,9 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
   const placements = season(g, year)?.placements ?? [];
   const leaves = leafOn(sunDate);
   const pick = (s: Selection) => (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); setSel(s); };
+  /** ground level (feet) under a point: the back yard behind the lip sits higher */
+  const gnd = (p: Pt) => groundAt(g, p) * FT;
+  const mid = (pts: Pt[]) => { const b = bbox(pts); return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }; };
   const isSel = (kind: Selection["kind"], id: string) => sel?.kind === kind && sel.id === id;
   const areasById = new Map(g.areas.map((a) => [a.id, a]));
 
@@ -374,7 +377,7 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
       {g.trees.filter((t) => t.bareRadiusIn).map((t) => {
         const r = t.bareRadiusIn! * FT;
         return (
-          <mesh key={"bare" + t.id} rotation={[-Math.PI / 2, 0, 0]} position={[t.trunk.x * FT, 0.02, t.trunk.y * FT]} receiveShadow>
+          <mesh key={"bare" + t.id} rotation={[-Math.PI / 2, 0, 0]} position={[t.trunk.x * FT, gnd(t.trunk) + 0.02, t.trunk.y * FT]} receiveShadow>
             <circleGeometry args={[r, 40]} />
             <meshStandardMaterial map={tex("bare_soil", r * 2, r * 2)} roughness={1} />
           </mesh>
@@ -385,19 +388,27 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
         <meshStandardMaterial map={tex("asphalt", 12.5, H + 12)} roughness={1} />
       </mesh>
 
+      {/* raised parts of the yard (lawn on top, soil showing on the sides) */}
+      {(g.lot.grades ?? []).map((gr) => (
+        <Prism key={gr.id} pts={gr.outline} heightIn={gr.heightIn} top={{ map: "grass" }} side={{ map: "dirt" }} cast={false} />
+      ))}
       {g.structures.map((st) => (
-        <StructureMesh key={st.id} st={st} selected={isSel("structure", st.id)} onClick={pick({ kind: "structure", id: st.id })} />
+        <group key={st.id} position={[0, gnd(mid(st.outline)), 0]}>
+          <StructureMesh st={st} selected={isSel("structure", st.id)} onClick={pick({ kind: "structure", id: st.id })} />
+        </group>
       ))}
       {g.lot.fences.map((f) => (
         <FenceMesh key={f.id} pts={f.points} heightIn={f.heightIn} kind={f.kind} selected={isSel("fence", f.id)} onClick={pick({ kind: "fence", id: f.id })} />
       ))}
       {g.paths.filter((w) => isActive(w, year)).map((w) => (
-        <WalkMesh key={w.id} w={w} selected={isSel("path", w.id)} onClick={pick({ kind: "path", id: w.id })} />
+        <group key={w.id} position={[0, gnd(mid(w.centerline.map((n) => n.p))), 0]}>
+          <WalkMesh w={w} selected={isSel("path", w.id)} onClick={pick({ kind: "path", id: w.id })} />
+        </group>
       ))}
       {g.areas.filter((a) => isActive(a, year)).map((a) => {
         const s = areaSun?.get(a.id);
         return (
-          <Prism key={a.id} pts={areaPolygon(a)} heightIn={bedTop(a)} cast={bedTop(a) > 6}
+          <Prism key={a.id} pts={areaPolygon(a)} heightIn={bedTop(a)} baseIn={groundAt(g, areaMetrics(a).center)} cast={bedTop(a) > 6}
             top={s ? heatColor(s.avg) : { map: a.surface === "mulch" ? "mulch" : "dirt" }}
             side={a.kind === "stock_tank" ? "#a9b4bd" : a.kind === "pots" ? "#b5694a" : EDGE[a.edging ?? "none"]}
             selected={isSel("area", a.id)} onClick={pick({ kind: "area", id: a.id })} />
@@ -406,15 +417,17 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
       {placements.map((p) => {
         const pt = plants.get(p.plantTypeId);
         if (!pt) return null;
-        const base = bedTop(areasById.get(p.areaId)) * FT;
+        const base = bedTop(areasById.get(p.areaId)) * FT + gnd(p.at);
         return <PlantMesh key={p.id} p={p} pt={pt} phase={phaseOf(p, pt, month)} base={base}
           selected={isSel("placement", p.id)} onClick={pick({ kind: "placement", id: p.id })} />;
       })}
       {g.trees.map((t) => (
-        <TreeMesh key={t.id} t={t} leaves={leaves} selected={isSel("tree", t.id)} onClick={pick({ kind: "tree", id: t.id })} />
+        <group key={t.id} position={[0, gnd(t.trunk), 0]}>
+          <TreeMesh t={t} leaves={leaves} selected={isSel("tree", t.id)} onClick={pick({ kind: "tree", id: t.id })} />
+        </group>
       ))}
       {(g.water ?? []).map((w) => (
-        <Line key={w.id} points={w.points.map((p) => [p.x * FT, 0.15, p.y * FT] as [number, number, number])} color={isSel("water", w.id) ? SEL : "#00838f"} lineWidth={3} />
+        <Line key={w.id} points={w.points.map((p) => [p.x * FT, gnd(p) + 0.15, p.y * FT] as [number, number, number])} color={isSel("water", w.id) ? SEL : "#00838f"} lineWidth={3} />
       ))}
       {labels && <Labels g={g} year={year} areaSun={areaSun} />}
 

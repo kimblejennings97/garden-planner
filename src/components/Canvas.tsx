@@ -341,6 +341,16 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
         <path d={gridLines.join("")} stroke="#9fb886" strokeOpacity={0.35} strokeWidth={0.7 * px} style={{ pointerEvents: "none" }} />
         <path d={major.join("")} stroke="#86a46a" strokeOpacity={0.5} strokeWidth={1 * px} style={{ pointerEvents: "none" }} />
 
+        {/* raised parts of the yard */}
+        {(g.lot.grades ?? []).map((gr) => {
+          const xs = gr.outline.map((p) => p.x), ys = gr.outline.map((p) => p.y);
+          return (
+            <g key={gr.id} style={{ pointerEvents: "none" }}>
+              <polygon points={gr.outline.map((p) => `${p.x},${p.y}`).join(" ")} fill="#b9d394" fillOpacity={0.45} stroke="#7f9b62" strokeWidth={px} strokeDasharray={`${6 * px} ${4 * px}`} />
+              {s > 0.25 && label({ x: (Math.min(...xs) + Math.max(...xs)) / 2, y: Math.max(...ys) - 14 * px }, `↑ ${fmtLen(gr.heightIn)} higher`, 10, "#4e6b34", 600)}
+            </g>
+          );
+        })}
         {/* bare dirt under trees */}
         {g.trees.filter((t) => t.bareRadiusIn).map((t) => (
           <circle key={"bare" + t.id} cx={t.trunk.x} cy={t.trunk.y} r={t.bareRadiusIn} fill="#a98c6a" fillOpacity={0.55} style={{ pointerEvents: "none" }} />

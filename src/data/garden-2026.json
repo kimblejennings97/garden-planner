@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "seedRevision": 9,
+  "seedRevision": 10,
   "name": "Springdale yard",
   "site": {
     "place": "Springdale, AR",
@@ -120,6 +120,31 @@
           }
         ],
         "label": "South side gate"
+      }
+    ],
+    "grades": [
+      {
+        "id": "upper_yard",
+        "label": "Upper back yard (level with the lip)",
+        "heightIn": 6,
+        "outline": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 190,
+            "y": 0
+          },
+          {
+            "x": 190,
+            "y": 744
+          },
+          {
+            "x": 0,
+            "y": 744
+          }
+        ]
       }
     ]
   },
@@ -599,9 +624,11 @@
           }
         }
       ],
-      "kind": "in_ground",
+      "kind": "raised",
       "location": "Under arch trellis, east of mat path, along back fence",
-      "sunEst": "Full sun"
+      "sunEst": "Full sun",
+      "edging": "wood",
+      "raisedHeightIn": 18
     },
     {
       "id": "a1w",
@@ -633,9 +660,11 @@
           }
         }
       ],
-      "kind": "in_ground",
+      "kind": "raised",
       "location": "Under arch trellis, along back fence",
-      "sunEst": "Full sun"
+      "sunEst": "Full sun",
+      "edging": "wood",
+      "raisedHeightIn": 18
     },
     {
       "id": "a2",
@@ -703,10 +732,11 @@
         }
       ],
       "kind": "raised",
-      "raisedHeightIn": 12,
+      "raisedHeightIn": 18,
       "location": "West of the concrete lip, in front of the tunnel beds (shorter and wider than the others)",
       "sunEst": "Part shade",
-      "estimated": true
+      "estimated": true,
+      "edging": "wood"
     },
     {
       "id": "a4",
@@ -775,10 +805,12 @@
           }
         }
       ],
-      "kind": "in_ground",
+      "kind": "raised",
       "location": "In the lawn south of the patio, angled NE–SW (north/west of the pair)",
       "sunEst": "Afternoon sun",
-      "notes": "3 × 5 ft. East corner ~139\" off the house wall, 6 ft south and 4 ft west of the patio's SW corner."
+      "notes": "3 × 5 ft. East corner ~139\" off the house wall, 6 ft south and 4 ft west of the patio's SW corner.",
+      "edging": "wood",
+      "raisedHeightIn": 8
     },
     {
       "id": "a5b",
@@ -810,10 +842,12 @@
           }
         }
       ],
-      "kind": "in_ground",
+      "kind": "raised",
       "location": "In the lawn south of the patio, angled NE–SW (south/east of the pair), 34\" from 5a",
       "sunEst": "Afternoon sun",
-      "notes": "3 × 5 ft. East corner ~86\" off the house wall. AC unit is level with this bed."
+      "notes": "3 × 5 ft. East corner ~86\" off the house wall. AC unit is level with this bed.",
+      "edging": "wood",
+      "raisedHeightIn": 8
     },
     {
       "id": "a5c",

@@ -45,7 +45,7 @@ const EDGE_STROKE: Record<string, string> = {
 };
 const STRUCT_FILL: Record<Structure["kind"], string> = {
   house: "#efe5d2", garage: "#e4d9c4", driveway: "#d6d4cf", patio: "#d3c6b3", porch: "#c4876a", ac_unit: "#b0bec5",
-  rain_barrel: "#4f7392", trellis_arch: "none", birdbath: "#b3d4ea", step: "#c9c6bd", spigot: "#0277bd", other: "#bdbdbd",
+  rain_barrel: "#4f7392", trellis_arch: "none", birdbath: "#b3d4ea", step: "#c9c6bd", spigot: "#0277bd", slab: "#cfccc3", other: "#bdbdbd",
 };
 const WALK_FILL: Record<Walkway["kind"], string> = {
   concrete: "#dcd9d2", mat: "#4e4e4e", pavers: "#c49a7a", mulch: "#8d6e63", stepping_stones: "rgba(255,255,255,0.18)",
@@ -289,7 +289,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
     const selected = isSel("area", a.id);
     return (
       <g key={a.id} onPointerDown={(e) => startMove(e, { kind: "area", id: a.id })} onDoubleClick={selected ? onOutlineDbl : undefined} style={{ cursor: "move" }}>
-        <path d={nodesToD(a.shape, true)} fill={areaSun?.get(a.id) ? heatColor(areaSun.get(a.id)!.avg) : AREA_FILL[a.kind]} fillOpacity={areaSun ? 0.8 : 0.55}
+        <path d={nodesToD(a.shape, true)} fill={areaSun?.get(a.id) ? heatColor(areaSun.get(a.id)!.avg) : a.surface === "mulch" ? "#8a5a3c" : AREA_FILL[a.kind]} fillOpacity={areaSun ? 0.8 : 0.55}
           stroke={selected ? SEL : EDGE_STROKE[a.edging ?? "none"]} strokeWidth={(selected ? 2.5 : a.edging && a.edging !== "none" ? 2.5 : 1.3) * px}
           strokeDasharray={a.estimated && !selected ? `${6 * px} ${4 * px}` : undefined} />
       </g>
@@ -341,6 +341,10 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
         <path d={gridLines.join("")} stroke="#9fb886" strokeOpacity={0.35} strokeWidth={0.7 * px} style={{ pointerEvents: "none" }} />
         <path d={major.join("")} stroke="#86a46a" strokeOpacity={0.5} strokeWidth={1 * px} style={{ pointerEvents: "none" }} />
 
+        {/* bare dirt under trees */}
+        {g.trees.filter((t) => t.bareRadiusIn).map((t) => (
+          <circle key={"bare" + t.id} cx={t.trunk.x} cy={t.trunk.y} r={t.bareRadiusIn} fill="#a98c6a" fillOpacity={0.55} style={{ pointerEvents: "none" }} />
+        ))}
         {structures.map(renderStructure)}
         {g.paths.filter((w) => isActive(w, year)).map(renderWalk)}
         {g.areas.filter((a) => isActive(a, year)).map(renderArea)}

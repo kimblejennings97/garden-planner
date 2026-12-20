@@ -2,7 +2,8 @@
 // Lot x (east) -> world X, lot y (south) -> world Z, height -> world Y.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { Line, OrbitControls } from "@react-three/drei";
+import { Line, OrbitControls, Sky } from "@react-three/drei";
+import { tex, type TexName } from "../textures";
 import * as THREE from "three";
 import type { Area, Garden, Pt, Selection, Structure, Tree, Walkway } from "../types";
 import { areaMetrics, areaPolygon, isActive, plantMap, season, selPoints, stones } from "../model";
@@ -31,8 +32,8 @@ const SEL = "#1e88e5";
 const RAISE: Record<Area["kind"], number> = { raised: 10, stock_tank: 24, container: 18, pots: 14, in_ground: 2 };
 export const bedTop = (a: Area | undefined) => (a ? a.raisedHeightIn ?? RAISE[a.kind] : 0);
 
-const EDGE: Record<string, string> = {
-  wood: "#8a6a45", concrete: "#b5b3ab", brick: "#9c4a35", stone: "#8a877c", metal: "#9aa7b0", none: "#5e4430",
+const EDGE: Record<string, Surf> = {
+  wood: { map: "wood" }, concrete: { map: "concrete" }, brick: { map: "brick" }, stone: { map: "stone" }, metal: "#9aa7b0", none: { map: "dirt" },
 };
 
 /** THREE.Shape in the shape's XY plane; mesh is then rotated -90° about X so it extrudes upward. */
@@ -43,8 +44,12 @@ function toShape(pts: Pt[]) {
   return s;
 }
 
+/** A surface: a plain colour, or a texture (optionally tinted). */
+type Surf = string | { map: TexName; tint?: string };
+const surf = (x: Surf) => (typeof x === "string" ? { color: x } : { color: x.tint ?? "#ffffff", map: tex(x.map) });
+
 function Prism({ pts, heightIn, baseIn = 0, top, side, opacity = 1, selected, onClick, cast = true }: {
-  pts: Pt[]; heightIn: number; baseIn?: number; top: string; side: string; opacity?: number;
+  pts: Pt[]; heightIn: number; baseIn?: number; top: Surf; side: Surf; opacity?: number;
   selected?: boolean; onClick?: (e: ThreeEvent<MouseEvent>) => void; cast?: boolean;
 }) {
   const geo = useMemo(() => new THREE.ExtrudeGeometry(toShape(pts), { depth: Math.max(0.02, heightIn * FT), bevelEnabled: false }), [pts, heightIn]);
@@ -52,24 +57,25 @@ function Prism({ pts, heightIn, baseIn = 0, top, side, opacity = 1, selected, on
   const emissive = selected ? SEL : "#000000";
   return (
     <mesh geometry={geo} rotation={[-Math.PI / 2, 0, 0]} position={[0, baseIn * FT, 0]} castShadow={cast} receiveShadow onClick={onClick}>
-      <meshStandardMaterial attach="material-0" color={top} transparent={opacity < 1} opacity={opacity} emissive={emissive} emissiveIntensity={selected ? 0.35 : 0} roughness={0.9} />
-      <meshStandardMaterial attach="material-1" color={side} transparent={opacity < 1} opacity={opacity} emissive={emissive} emissiveIntensity={selected ? 0.35 : 0} roughness={0.9} />
+      <meshStandardMaterial attach="material-0" {...surf(top)} transparent={opacity < 1} opacity={opacity} emissive={emissive} emissiveIntensity={selected ? 0.35 : 0} roughness={0.9} />
+      <meshStandardMaterial attach="material-1" {...surf(side)} transparent={opacity < 1} opacity={opacity} emissive={emissive} emissiveIntensity={selected ? 0.35 : 0} roughness={0.9} />
     </mesh>
   );
 }
 
-const STRUCT: Record<Structure["kind"], { top: string; side: string }> = {
-  house: { top: "#6f747b", side: "#efe5d2" },
-  garage: { top: "#6f747b", side: "#e6dcc8" },
-  driveway: { top: "#cfcdc8", side: "#b9b7b1" },
-  porch: { top: "#b9765a", side: "#9c5f47" },
-  patio: { top: "#8d8f92", side: "#d8d4cc" },
+const STRUCT: Record<Structure["kind"], { top: Surf; side: Surf }> = {
+  house: { top: { map: "shingles" }, side: { map: "siding" } },
+  garage: { top: { map: "shingles" }, side: { map: "siding", tint: "#f4ece0" } },
+  driveway: { top: { map: "concrete" }, side: { map: "concrete" } },
+  porch: { top: { map: "brick" }, side: { map: "brick" } },
+  patio: { top: { map: "shingles" }, side: "#efe9de" },
   ac_unit: { top: "#90a4ae", side: "#b0bec5" },
   rain_barrel: { top: "#3e5f7d", side: "#4f7392" },
   trellis_arch: { top: "#555", side: "#555" },
   birdbath: { top: "#a7c9e2", side: "#c8c4bb" },
-  step: { top: "#cfccc3", side: "#b8b4aa" },
+  step: { top: { map: "concrete" }, side: { map: "concrete", tint: "#e6e2da" } },
   spigot: { top: "#0277bd", side: "#0277bd" },
+  slab: { top: { map: "concrete", tint: "#e8e4dc" }, side: { map: "concrete" } },
   other: { top: "#bdbdbd", side: "#9e9e9e" },
 };
 
@@ -81,7 +87,7 @@ function StructureMesh({ st, selected, onClick }: { st: Structure; selected: boo
     const roofT = 6;
     return (
       <group>
-        <Prism pts={st.outline} heightIn={4} top="#d8d4cc" side="#c7c2b8" selected={selected} onClick={onClick} />
+        <Prism pts={st.outline} heightIn={4} top={{ map: "brick" }} side={{ map: "brick" }} selected={selected} onClick={onClick} />
         {st.outline.map((p, i) => (
           <mesh key={i} position={[p.x * FT, (st.heightIn - roofT) * FT / 2, p.y * FT]} castShadow>
             <boxGeometry args={[0.35, (st.heightIn - roofT) * FT, 0.35]} />
@@ -130,13 +136,17 @@ function FenceMesh({ pts, heightIn, kind, selected, onClick }: { pts: Pt[]; heig
         return (
           <mesh key={i} position={[((a.x + b.x) / 2) * FT, (heightIn * FT) / 2, ((a.y + b.y) / 2) * FT]} rotation={[0, -ang, 0]} castShadow={kind === "wood"} receiveShadow>
             <boxGeometry args={[L, heightIn * FT, kind === "wood" ? 0.12 : 0.04]} />
-            <meshStandardMaterial color={selected ? SEL : kind === "wood" ? "#8b6b4a" : "#9aa5ad"} transparent={kind === "chainlink"} opacity={kind === "chainlink" ? 0.35 : 1} />
+            {kind === "wood"
+              ? <meshStandardMaterial color={selected ? SEL : "#ffffff"} map={tex("wood", L, heightIn * FT)} roughness={0.95} />
+              : <meshStandardMaterial color={selected ? SEL : "#ffffff"} map={tex("chainlink", L, heightIn * FT)} alphaTest={0.4} side={THREE.DoubleSide} metalness={0.6} roughness={0.5} />}
           </mesh>
         );
       })}
     </group>
   );
 }
+
+const WALK_TEX: Partial<Record<Walkway["kind"], TexName>> = { concrete: "concrete", pavers: "brick", mulch: "mulch" };
 
 function WalkMesh({ w, selected, onClick }: { w: Walkway; selected: boolean; onClick: (e: ThreeEvent<MouseEvent>) => void }) {
   if (w.kind === "stepping_stones") {
@@ -146,7 +156,7 @@ function WalkMesh({ w, selected, onClick }: { w: Walkway; selected: boolean; onC
         {stones(w).map((s, i) => (
           <mesh key={i} position={[s.p.x * FT, 0.06, s.p.y * FT]} rotation={[0, (-s.angle * Math.PI) / 180, 0]} receiveShadow>
             <boxGeometry args={[z, 0.12, z]} />
-            <meshStandardMaterial color={selected ? SEL : "#a8a69e"} roughness={1} />
+            <meshStandardMaterial color={selected ? SEL : "#ffffff"} map={tex("stone", z, z)} roughness={1} />
           </mesh>
         ))}
       </group>
@@ -163,7 +173,7 @@ function WalkMesh({ w, selected, onClick }: { w: Walkway; selected: boolean; onC
         return (
           <mesh key={i} position={[((a.x + b.x) / 2) * FT, th / 2, ((a.y + b.y) / 2) * FT]} rotation={[0, -Math.atan2(b.y - a.y, b.x - a.x), 0]} receiveShadow>
             <boxGeometry args={[L, th, w.widthIn * FT]} />
-            <meshStandardMaterial color={selected ? SEL : color} roughness={1} />
+            <meshStandardMaterial color={selected ? SEL : WALK_TEX[w.kind] ? "#ffffff" : color} map={WALK_TEX[w.kind] ? tex(WALK_TEX[w.kind]!, L, w.widthIn * FT) : null} roughness={1} />
           </mesh>
         );
       })}
@@ -231,7 +241,7 @@ function TextSprite({ text, position }: { text: string; position: [number, numbe
   const k = 0.0016;
   return (
     <sprite position={position} scale={[tex.w * k, tex.h * k, 1]} renderOrder={2}>
-      <spriteMaterial map={tex.t} sizeAttenuation={false} transparent depthWrite={false} />
+      <spriteMaterial map={tex.t} sizeAttenuation={false} transparent depthWrite={false} fog={false} />
     </sprite>
   );
 }
@@ -293,9 +303,17 @@ function FocusRig({ g, year, sel, focus }: { g: Garden; year: number; sel: Selec
     if (!pts.length) return;
     const b = bbox(pts);
     const t = new THREE.Vector3(((b.minX + b.maxX) / 2) * FT, 1, ((b.minY + b.maxY) / 2) * FT);
-    const size = Math.max(b.w * FT, b.h * FT, 4);
-    const dir = camera.position.clone().sub(controls.target).normalize();
-    if (dir.y < 0.5) { dir.y = 0.5; dir.normalize(); }
+    const tree = sel.kind === "tree" ? g.trees.find((x) => x.id === sel.id) : undefined;
+    const size = Math.max(b.w * FT, b.h * FT, 4, tree ? tree.canopyRadius * FT : 0);
+    // look from the yard side, back toward the house, so the house doesn't block the view
+    const house = g.structures.find((x) => x.kind === "house");
+    let dir = camera.position.clone().sub(controls.target).setY(0).normalize();
+    if (house) {
+      const hb = bbox(house.outline);
+      const away = new THREE.Vector3(t.x - ((hb.minX + hb.maxX) / 2) * FT, 0, t.z - ((hb.minY + hb.maxY) / 2) * FT);
+      if (away.lengthSq() > 1) dir = away.normalize();
+    }
+    dir.setY(0.85).normalize();
     goal.current = { t, c: t.clone().add(dir.multiplyScalar(Math.min(120, size * 1.6 + 6))) };
   }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
   useFrame(() => {
@@ -333,10 +351,12 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
 
   return (
     <>
-      <color attach="background" args={[sun.up ? (sun.alt < 0.17 ? "#f0cfa8" : "#cfe6fb") : "#1c2640"]} />
-      <hemisphereLight args={["#e8f2ff", "#5a6b45", sun.up ? 0.55 : 0.15]} />
-      <ambientLight intensity={sun.up ? 0.25 : 0.1} />
-      <directionalLight ref={lightRef} position={[lp.x, lp.y, lp.z]} intensity={2.6 * day} castShadow
+      <color attach="background" args={[sun.up ? "#cfe6fb" : "#1c2640"]} />
+      {sun.up && <Sky distance={1500} sunPosition={[dir.x, dir.y, dir.z]} turbidity={5} rayleigh={1.2} mieCoefficient={0.004} mieDirectionalG={0.85} />}
+      <fog attach="fog" args={[sun.up ? "#dfe9ef" : "#1c2640", 260, 1100]} />
+      <hemisphereLight args={["#dcecff", "#6f7f4c", sun.up ? 0.75 : 0.15]} />
+      <ambientLight intensity={sun.up ? 0.12 : 0.08} />
+      <directionalLight ref={lightRef} position={[lp.x, lp.y, lp.z]} intensity={2.4 * day} color={sun.alt < 0.2 ? "#ffd9a8" : "#fff6e8"} castShadow
         shadow-mapSize={[4096, 4096]} shadow-bias={-0.0004} shadow-normalBias={0.03}
         shadow-camera-left={-110} shadow-camera-right={110} shadow-camera-top={110} shadow-camera-bottom={-110}
         shadow-camera-near={10} shadow-camera-far={600} />
@@ -344,15 +364,25 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
       {/* ground */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[W / 2, -0.05, H / 2]} receiveShadow onClick={(e) => { e.stopPropagation(); setSel(null); }}>
         <planeGeometry args={[W + 400, H + 400]} />
-        <meshStandardMaterial color="#c9d3bb" roughness={1} />
+        <meshStandardMaterial map={tex("lawn_far", W + 400, H + 400)} roughness={1} />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[W / 2, 0, H / 2]} receiveShadow>
         <planeGeometry args={[W, H]} />
-        <meshStandardMaterial color="#8fb46a" roughness={1} />
+        <meshStandardMaterial map={tex("grass", W, H)} roughness={1} />
       </mesh>
+      {/* bare dirt where grass won't grow (base of the south oak) */}
+      {g.trees.filter((t) => t.bareRadiusIn).map((t) => {
+        const r = t.bareRadiusIn! * FT;
+        return (
+          <mesh key={"bare" + t.id} rotation={[-Math.PI / 2, 0, 0]} position={[t.trunk.x * FT, 0.02, t.trunk.y * FT]} receiveShadow>
+            <circleGeometry args={[r, 40]} />
+            <meshStandardMaterial map={tex("bare_soil", r * 2, r * 2)} roughness={1} />
+          </mesh>
+        );
+      })}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[W + 6.25, 0.01, H / 2]} receiveShadow>
         <planeGeometry args={[12.5, H + 12]} />
-        <meshStandardMaterial color="#8d8d8d" roughness={1} />
+        <meshStandardMaterial map={tex("asphalt", 12.5, H + 12)} roughness={1} />
       </mesh>
 
       {g.structures.map((st) => (
@@ -368,8 +398,8 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
         const s = areaSun?.get(a.id);
         return (
           <Prism key={a.id} pts={areaPolygon(a)} heightIn={bedTop(a)} cast={bedTop(a) > 6}
-            top={s ? heatColor(s.avg) : a.kind === "stock_tank" ? "#4b3826" : "#5b412c"}
-            side={a.kind === "stock_tank" ? "#a9b4bd" : EDGE[a.edging ?? "none"]}
+            top={s ? heatColor(s.avg) : { map: a.surface === "mulch" ? "mulch" : "dirt" }}
+            side={a.kind === "stock_tank" ? "#a9b4bd" : a.kind === "pots" ? "#b5694a" : EDGE[a.edging ?? "none"]}
             selected={isSel("area", a.id)} onClick={pick({ kind: "area", id: a.id })} />
         );
       })}

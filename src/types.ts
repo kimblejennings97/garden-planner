@@ -49,7 +49,7 @@ export interface Fence {
 
 export type StructureKind =
   | "house" | "garage" | "patio" | "porch" | "driveway" | "ac_unit"
-  | "rain_barrel" | "trellis_arch" | "birdbath" | "step" | "spigot" | "other";
+  | "rain_barrel" | "trellis_arch" | "birdbath" | "step" | "spigot" | "slab" | "other";
 
 export interface Structure {
   id: string;
@@ -68,9 +68,12 @@ export interface Tree {
   canopyHeight: number;
   deciduous: boolean;
   estimated?: boolean;
+  /** Bare dirt around the trunk where grass won't grow (radius, inches). */
+  bareRadiusIn?: number;
 }
 
 export type AreaKind = "raised" | "in_ground" | "container" | "stock_tank" | "pots";
+export type BedSurface = "dirt" | "mulch";
 export type Edging = "wood" | "concrete" | "brick" | "stone" | "metal" | "none";
 
 /** A bed / planting zone. */
@@ -81,6 +84,8 @@ export interface Area {
   shape: PathNode[]; // closed curve; a rectangle is just 4 nodes
   kind: AreaKind;
   edging?: Edging;
+  /** What's on top of the soil. Missing = bare dirt. */
+  surface?: BedSurface;
   raisedHeightIn?: number;
   location?: string;
   sunEst?: string;

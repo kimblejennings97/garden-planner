@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "seedRevision": 8,
+  "seedRevision": 9,
   "name": "Springdale yard",
   "site": {
     "place": "Springdale, AR",
@@ -373,6 +373,31 @@
       "estimated": true
     },
     {
+      "id": "shed_pad",
+      "kind": "slab",
+      "label": "Old shed pad (concrete)",
+      "heightIn": 4,
+      "estimated": true,
+      "outline": [
+        {
+          "x": 112,
+          "y": 40
+        },
+        {
+          "x": 184,
+          "y": 40
+        },
+        {
+          "x": 184,
+          "y": 136
+        },
+        {
+          "x": 112,
+          "y": 136
+        }
+      ]
+    },
+    {
       "id": "trellis",
       "kind": "trellis_arch",
       "label": "Arch trellis tunnel",
@@ -527,7 +552,8 @@
       "canopyRadius": 330,
       "canopyHeight": 600,
       "deciduous": true,
-      "estimated": true
+      "estimated": true,
+      "bareRadiusIn": 72
     },
     {
       "id": "ros_s",
@@ -847,7 +873,8 @@
       "location": "U-shaped bed wrapping the north, west and south sides of the covered patio",
       "sunEst": "Afternoon sun",
       "estimated": true,
-      "notes": "Widths (~2 ft) are a guess. May get redesigned."
+      "notes": "Widths (~2 ft) are a guess. May get redesigned.",
+      "surface": "mulch"
     },
     {
       "id": "a5d",
@@ -1113,7 +1140,8 @@
       "kind": "in_ground",
       "location": "Yard side of the front walk, from 2 ft north of the walk's south end to the driveway",
       "sunEst": "Morning sun",
-      "activeTo": 2026
+      "activeTo": 2026,
+      "surface": "mulch"
     },
     {
       "id": "a9",
@@ -1299,7 +1327,8 @@
       "sunEst": "Morning sun",
       "estimated": true,
       "activeFrom": 2027,
-      "notes": "Draft. Left end stays at the porch; right end runs ~9.5 ft past today's bed along the driveway edge. Drag the curve to taste."
+      "notes": "Draft. Left end stays at the porch; right end runs ~9.5 ft past today's bed along the driveway edge. Drag the curve to taste.",
+      "surface": "mulch"
     }
   ],
   "paths": [

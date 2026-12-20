@@ -201,6 +201,7 @@ function AreaDetails({ a, g, year, edit, setSel, sun, sunDayLabel }: { a: Area; 
       <Row label="Name"><TextField value={a.name} onCommit={(v) => edit((x) => { x.name = v; })} /></Row>
       <Row label="Kind"><Select value={a.kind} options={AREA_KINDS} onChange={(v) => edit((x) => { x.kind = v; })} /></Row>
       <Row label="Edging"><Select value={a.edging ?? "none"} options={EDGINGS} onChange={(v) => edit((x) => { x.edging = v; })} /></Row>
+      <Row label="Surface"><Select value={a.surface ?? "dirt"} options={[["dirt", "Bare dirt"], ["mulch", "Mulch"]] as const} onChange={(v) => edit((x) => { x.surface = v === "dirt" ? undefined : v; })} /></Row>
       {(a.kind === "raised" || a.kind === "stock_tank" || a.kind === "container") && (
         <Row label="Raised height"><LengthField value={a.raisedHeightIn ?? 0} onCommit={(v) => edit((x) => { x.raisedHeightIn = v; })} /></Row>
       )}
@@ -251,7 +252,7 @@ function PathDetails({ w, edit }: { w: Walkway; edit: (fn: (w: Walkway) => void)
   );
 }
 
-const STRUCT_KINDS = ["house", "garage", "patio", "porch", "driveway", "ac_unit", "rain_barrel", "trellis_arch", "birdbath", "step", "spigot", "other"] as const;
+const STRUCT_KINDS = ["house", "garage", "patio", "porch", "driveway", "ac_unit", "rain_barrel", "trellis_arch", "birdbath", "step", "spigot", "slab", "other"] as const;
 function StructureDetails({ st, edit }: { st: Structure; edit: (fn: (s: Structure) => void) => void }) {
   return (
     <section>
@@ -273,6 +274,7 @@ function TreeDetails({ t, edit }: { t: Tree; edit: (fn: (t: Tree) => void) => vo
       <Row label="Trunk y (from north)"><LengthField value={t.trunk.y} onCommit={(v) => edit((x) => { x.trunk.y = v; })} /></Row>
       <Row label="Canopy spread (diameter)"><LengthField value={t.canopyRadius * 2} min={1} onCommit={(v) => edit((x) => { x.canopyRadius = v / 2; })} /></Row>
       <Row label="Height"><LengthField value={t.canopyHeight} onCommit={(v) => edit((x) => { x.canopyHeight = v; })} /></Row>
+      <Row label="Bare dirt around trunk (radius)"><LengthField value={t.bareRadiusIn ?? 0} onCommit={(v) => edit((x) => { x.bareRadiusIn = v > 0 ? v : undefined; })} /></Row>
       <Check label="Deciduous" value={t.deciduous} onChange={(v) => edit((x) => { x.deciduous = v; })} />
       <Check label="Position/size is an estimate" value={!!t.estimated} onChange={(v) => edit((x) => { x.estimated = v || undefined; })} />
     </section>

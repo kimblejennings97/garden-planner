@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "seedRevision": 12,
+  "seedRevision": 13,
   "name": "Springdale yard",
   "site": {
     "place": "Springdale, AR",
@@ -101,8 +101,8 @@
       },
       {
         "id": "f_gate_s",
-        "kind": "wood",
-        "heightIn": 72,
+        "kind": "chainlink",
+        "heightIn": 48,
         "points": [
           {
             "x": 900,
@@ -119,7 +119,7 @@
             "y": 708
           }
         ],
-        "label": "South side gate"
+        "label": "South side fence and gate (metal)"
       }
     ],
     "grades": [

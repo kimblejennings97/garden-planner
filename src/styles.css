@@ -186,3 +186,20 @@ button.official { width: 100%; margin-top: 8px; padding: 8px; background: #2e7d3
 .todo-group.sow .todo-task { color: #6a4fb0; }
 .todo-group.plant_out .todo-task, .todo-group.buy .todo-task { color: #2e7d32; }
 .sowdate { color: #6a4fb0; }
+.calseg { display: inline-grid; margin: 0; min-width: 330px; }
+.plantnow { padding: 8px 12px 12px; }
+.plantnow-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.plantnow-head h3 { margin: 0; font-size: 16px; min-width: 210px; text-align: center; }
+.plantnow-head button { padding: 3px 9px; }
+.monthnote { margin: 6px 0 10px; padding: 6px 10px; background: #fff8e1; border-left: 3px solid #f9a825; border-radius: 4px; font-size: 13px; }
+.nowgroups { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.nowgroup { border: 1px solid #e5e8dc; border-radius: 8px; padding: 6px 8px; }
+.nowgroup.empty { opacity: 0.6; }
+.nowgroup h5 { margin: 0 0 4px; font-size: 13px; }
+.nowgroup.sow_indoors h5 { color: #6a4fb0; }
+.nowgroup.direct_sow h5, .nowgroup.plant_out h5, .nowgroup.buy_plant h5 { color: #2e7d32; }
+.nowitem { padding: 4px 5px; border-radius: 5px; cursor: pointer; font-size: 13px; }
+.nowitem:hover { background: #f1f5e9; }
+.nowitem .dot { width: 9px; height: 9px; margin-right: 5px; }
+.tag.ok { background: #e8f5e9; color: #1b5e20; }
+.upcoming { margin: 8px 0 0; }

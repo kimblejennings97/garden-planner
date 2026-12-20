@@ -4,18 +4,20 @@ import type { GardenStore } from "../store";
 import { plantMap, season } from "../model";
 import { MONTHS, MONTHS_LONG, bloomMonths, calendarFor, fmtMonths, fmtPlantDate, plantMonthOf, sowOf, suggestedSow, type MW } from "../calendar";
 import { PhaseLegend, PhaseStrip } from "./PhaseStrip";
+import { PlantNow } from "./PlantNow";
 
 type Row = { p: Placement; pt: PlantType; bed: string; when?: number; sow?: MW };
 type Task = "sow" | "plant_out" | "buy";
 const TASK_LABEL: Record<Task, string> = { sow: "🌱 Sow indoors", plant_out: "⤴ Plant out", buy: "🪴 Buy & plant" };
 
 /** The Official Planting Calendar: what to plant each month, and how each official planting runs through the year. */
-export function CalendarView({ store, year, month, setMonth, sel, setSel, onClose }: {
+export function CalendarView({ store, year, month, setMonth, sel, setSel, onClose, onShowPlant }: {
   store: GardenStore; year: number; month: number; setMonth: (m: number) => void;
-  sel: Selection | null; setSel: (s: Selection) => void; onClose: () => void;
+  sel: Selection | null; setSel: (s: Selection) => void; onClose: () => void; onShowPlant: (id: string) => void;
 }) {
   const g = store.garden;
   const [drafts, setDrafts] = useState(false);
+  const [view, setView] = useState<"now" | "official">("now");
   const plants = plantMap(g);
   const areas = new Map(g.areas.map((a) => [a.id, a]));
   const all = season(g, year)?.placements ?? [];
@@ -70,13 +72,19 @@ export function CalendarView({ store, year, month, setMonth, sel, setSel, onClos
   return (
     <div className="table-wrap calendar">
       <div className="table-head">
-        <b>📅 Official Planting Calendar · {year}</b>
-        <span className="muted">{official.length} of {all.length} plantings</span>
+        <div className="seg calseg">
+          <button type="button" className={view === "now" ? "on" : ""} onClick={() => setView("now")}>What to plant now</button>
+          <button type="button" className={view === "official" ? "on" : ""} onClick={() => setView("official")}>📅 Official calendar · {year}</button>
+        </div>
+        {view === "official" && <span className="muted">{official.length} of {all.length} plantings</span>}
         <span style={{ flex: 1 }} />
-        <label className="check"><input type="checkbox" checked={drafts} onChange={(e) => setDrafts(e.target.checked)} /> Show drafts too</label>
-        {official.length < all.length && <button onClick={addAll}>Add all {year}</button>}
+        {view === "official" && <label className="check"><input type="checkbox" checked={drafts} onChange={(e) => setDrafts(e.target.checked)} /> Show drafts too</label>}
+        {view === "official" && official.length < all.length && <button onClick={addAll}>Add all {year}</button>}
         <button onClick={onClose}>Close</button>
       </div>
+      {view === "now" ? (
+        <div className="table-scroll"><PlantNow g={g} year={year} month={month} setMonth={setMonth} onShowPlant={onShowPlant} /></div>
+      ) : (
       <div className="table-scroll">
         {!rows.length ? (
           <p className="empty">
@@ -145,6 +153,7 @@ export function CalendarView({ store, year, month, setMonth, sel, setSel, onClos
           </>
         )}
       </div>
+      )}
     </div>
   );
 }

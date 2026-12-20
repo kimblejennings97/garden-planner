@@ -238,3 +238,46 @@ export function phaseColor(base: string | undefined, ph: Phase): string {
     default: return mix(c, c, 0);
   }
 }
+
+// ---------------------------------------------------------------- what to plant now
+export type NowHow = "sow_indoors" | "direct_sow" | "plant_out" | "buy_plant";
+export interface NowItem { pt: PlantType; how: NowHow; note: string }
+
+/** Plants you clear rather than plant. */
+const NOT_PLANTED = new Set(["shrub_clump"]);
+
+/** What the plant library says to sow / plant in month `m` (zone 7a). */
+export function whatToPlant(plants: PlantType[], m: number): NowItem[] {
+  const out: NowItem[] = [];
+  for (const pt of plants) {
+    if (NOT_PLANTED.has(pt.id)) continue;
+    const cal = calendarFor(pt);
+    const wk = cal.indoorWeeks;
+    const inWindow = cal.plantMonths.includes(m);
+    if (wk != null && wk > 0) {
+      const pm = cal.plantMonths.find((p) => suggestedSow(pt, { m: p }).m === m);
+      if (pm) out.push({ pt, how: "sow_indoors", note: `plant out ${MONTHS_LONG[pm - 1]} · about ${wk} wks indoors` });
+    }
+    if (!inWindow) continue;
+    if (wk === 0) out.push({ pt, how: "direct_sow", note: "sow straight in the ground" });
+    else if (wk != null) out.push({ pt, how: "plant_out", note: `seedlings you started, or bought starts · window ${fmtMonths(cal.plantMonths)}` });
+    else out.push({ pt, how: "buy_plant", note: `${pt.perennial ? "comes back every year" : "annual"} · window ${fmtMonths(cal.plantMonths)}` });
+  }
+  return out.sort((a, b) => a.pt.name.localeCompare(b.pt.name));
+}
+
+/** A line of zone 7a advice for each month. */
+export const MONTH_NOTES: Record<number, string> = {
+  1: "Planning month: order seeds and check the grow lights and heat mats.",
+  2: "Start peppers and other slow seeds indoors. Last frost is still about 8 weeks away.",
+  3: "Cool-season crops can go out. Start tomatoes indoors. Frost is still likely.",
+  4: "Average last frost is around mid-April. Hold tender plants until nights stay above 50°F.",
+  5: "Main warm-season planting month: tomatoes, peppers, squash, beans and summer flowers.",
+  6: "Sow more beans and cucumbers for a second crop. Mulch and water deeply as the heat builds.",
+  7: "Hot and dry: water early in the day and watch for squash bugs.",
+  8: "Start fall lettuce indoors. Keep harvesting so plants keep producing.",
+  9: "Fall planting: lettuce, radish, clover. Divide crowded perennials.",
+  10: "First frost is around late October. Plant spring bulbs, shrubs and trees.",
+  11: "Finish planting bulbs. Clean up spent plants and mulch the beds.",
+  12: "Rest month: look back at this year's results and plan next year.",
+};

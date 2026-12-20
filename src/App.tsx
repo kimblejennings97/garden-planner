@@ -202,7 +202,7 @@ export default function App() {
           <button className={mode3d ? "on" : ""} onClick={() => setMode3d((v) => !v)} title="Switch between the 2D plan and the 3D view">{mode3d ? "2D" : "3D"}</button>
           {!mode3d && <button onClick={fit}>Fit</button>}
           <button onClick={() => setShowTable((v) => !v)}>Table</button>
-          <button className={showCal ? "on" : ""} onClick={() => setShowCal((v) => !v)} title="Official Planting Calendar">📅 Calendar</button>
+          <button className={showCal ? "on" : ""} onClick={() => setShowCal((v) => !v)} title="What to plant now, and the Official Planting Calendar">📅 Calendar</button>
           <button className={sun.on ? "on" : ""} onClick={() => setSun((s) => ({ ...s, on: !s.on, playing: false }))}>☀ Sun</button>
         </div>
         <div className="group">
@@ -230,7 +230,8 @@ export default function App() {
           </div>
           {sun.on && <SunBar g={g} sun={sun} setSun={setSun} pos={sunPos} />}
           {showTable && <AreaTable g={g} year={year} sel={sel} setSel={setSel} onClose={() => setShowTable(false)} areaSun={areaSun} sunDay={sun.day} />}
-          {showCal && <CalendarView store={store} year={year} month={month} setMonth={setMonth} sel={sel} setSel={setSel} onClose={() => setShowCal(false)} />}
+          {showCal && <CalendarView store={store} year={year} month={month} setMonth={setMonth} sel={sel} setSel={setSel} onClose={() => setShowCal(false)}
+            onShowPlant={(id) => { setSelRaw({ kind: "plant", id }); setTab("details"); }} />}
           {toast && <div className="toast">{toast}</div>}
           {seedOutdated && (
             <div className="banner">

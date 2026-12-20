@@ -66,6 +66,10 @@ export interface Structure {
   kind: StructureKind;
   outline: Pt[];
   heightIn: number;
+  /** Height of its bottom above the ground (windows, doors set into a wall). */
+  baseIn?: number;
+  /** Paint colour in 3D, overriding the kind's default. */
+  color?: string;
   label?: string;
   estimated?: boolean;
 }

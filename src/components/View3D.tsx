@@ -64,8 +64,8 @@ function Prism({ pts, heightIn, baseIn = 0, top, side, opacity = 1, selected, on
 }
 
 const STRUCT: Record<Structure["kind"], { top: Surf; side: Surf }> = {
-  house: { top: { map: "shingles" }, side: { map: "siding" } },
-  garage: { top: { map: "shingles" }, side: { map: "siding", tint: "#f4ece0" } },
+  house: { top: { map: "shingles" }, side: { map: "brick" } },
+  garage: { top: { map: "shingles" }, side: { map: "brick" } },
   driveway: { top: { map: "concrete" }, side: { map: "concrete" } },
   porch: { top: { map: "brick" }, side: { map: "brick" } },
   patio: { top: { map: "shingles" }, side: "#efe9de" },
@@ -99,7 +99,45 @@ function StructureMesh({ st, selected, onClick }: { st: Structure; selected: boo
     );
   }
   const h = st.kind === "driveway" ? 2 : st.kind === "porch" ? Math.max(2, st.heightIn) : st.heightIn;
-  return <Prism pts={st.outline} heightIn={h} top={c.top} side={c.side} selected={selected} onClick={onClick} cast={h > 6} />;
+  const top = st.color ?? c.top, side = st.color ?? c.side;
+  return <Prism pts={st.outline} baseIn={st.baseIn ?? 0} heightIn={h} top={top} side={side} selected={selected} onClick={onClick} cast={h > 6} />;
+}
+
+/** One hip roof over the house and garage together, with overhanging eaves. */
+function HipRoof({ g }: { g: Garden }) {
+  const walls = g.structures.filter((s) => s.kind === "house" || s.kind === "garage");
+  const geo = useMemo(() => {
+    if (!walls.length) return null;
+    const b = bbox(walls.flatMap((s) => s.outline));
+    const eave = Math.max(...walls.map((s) => s.heightIn)) * FT;
+    const o = 1.25; // overhang, ft
+    const x0 = b.minX * FT - o, x1 = b.maxX * FT + o, z0 = b.minY * FT - o, z1 = b.maxY * FT + o;
+    const along = z1 - z0 >= x1 - x0; // ridge runs along the long side
+    const half = (along ? x1 - x0 : z1 - z0) / 2;
+    const rise = half * (5 / 12); // 5-in-12 pitch
+    const y0 = eave + 0.02, y1 = y0 + rise;
+    const A = [x0, y0, z0], B = [x1, y0, z0], C = [x1, y0, z1], D = [x0, y0, z1];
+    const r0 = along ? [(x0 + x1) / 2, y1, z0 + half] : [x0 + half, y1, (z0 + z1) / 2];
+    const r1 = along ? [(x0 + x1) / 2, y1, z1 - half] : [x1 - half, y1, (z0 + z1) / 2];
+    // faces wound to point outward/up
+    const tris = along
+      ? [A, r0, B, /* north */ B, r0, r1, B, r1, C, /* east */ C, r1, D, /* south */ D, r1, r0, D, r0, A /* west */]
+      : [A, r0, D, A, r1, r0, A, B, r1, B, C, r1, C, r0, r1, C, D, r0];
+    const pos = new Float32Array(tris.flat());
+    const uv = new Float32Array(tris.flatMap((p) => [p[0] + p[1] * 0.4, p[2] + p[1] * 0.4]));
+    const gm = new THREE.BufferGeometry();
+    gm.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    gm.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    gm.computeVertexNormals();
+    return gm;
+  }, [walls.map((s) => JSON.stringify(s.outline) + s.heightIn).join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => geo?.dispose(), [geo]);
+  if (!geo) return null;
+  return (
+    <mesh geometry={geo} castShadow receiveShadow>
+      <meshStandardMaterial {...surf({ map: "shingles" })} side={THREE.DoubleSide} roughness={0.95} />
+    </mesh>
+  );
 }
 
 function TrellisArches({ st }: { st: Structure }) {
@@ -397,6 +435,7 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
           <StructureMesh st={st} selected={isSel("structure", st.id)} onClick={pick({ kind: "structure", id: st.id })} />
         </group>
       ))}
+      <HipRoof g={g} />
       {g.lot.fences.map((f) => (
         <FenceMesh key={f.id} pts={f.points} heightIn={f.heightIn} kind={f.kind} selected={isSel("fence", f.id)} onClick={pick({ kind: "fence", id: f.id })} />
       ))}

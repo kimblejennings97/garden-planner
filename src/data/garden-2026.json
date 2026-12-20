@@ -1,0 +1,2761 @@
+{
+  "version": 1,
+  "seedRevision": 8,
+  "name": "Springdale yard",
+  "site": {
+    "place": "Springdale, AR",
+    "lat": 36.19,
+    "lon": -94.13,
+    "zone": "7a"
+  },
+  "lot": {
+    "width": 1800,
+    "depth": 744,
+    "street": "east",
+    "fences": [
+      {
+        "id": "f_north",
+        "kind": "wood",
+        "heightIn": 72,
+        "points": [
+          {
+            "x": 900,
+            "y": 0
+          },
+          {
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "label": "North wood privacy fence"
+      },
+      {
+        "id": "f_west",
+        "kind": "chainlink",
+        "heightIn": 48,
+        "points": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 0,
+            "y": 744
+          }
+        ],
+        "label": "West chain-link (back fence)"
+      },
+      {
+        "id": "f_south_w",
+        "kind": "chainlink",
+        "heightIn": 48,
+        "points": [
+          {
+            "x": 0,
+            "y": 744
+          },
+          {
+            "x": 450,
+            "y": 744
+          }
+        ],
+        "label": "South fence (chain-link part)"
+      },
+      {
+        "id": "f_south_e",
+        "kind": "wood",
+        "heightIn": 72,
+        "points": [
+          {
+            "x": 450,
+            "y": 744
+          },
+          {
+            "x": 900,
+            "y": 744
+          }
+        ],
+        "label": "South fence (wood part)"
+      },
+      {
+        "id": "f_gate_n",
+        "kind": "chainlink",
+        "heightIn": 48,
+        "points": [
+          {
+            "x": 900,
+            "y": 72
+          },
+          {
+            "x": 900,
+            "y": 0
+          }
+        ],
+        "gates": [
+          {
+            "x": 900,
+            "y": 36
+          }
+        ],
+        "label": "North side fence and gate (metal)"
+      },
+      {
+        "id": "f_gate_s",
+        "kind": "wood",
+        "heightIn": 72,
+        "points": [
+          {
+            "x": 900,
+            "y": 672
+          },
+          {
+            "x": 900,
+            "y": 744
+          }
+        ],
+        "gates": [
+          {
+            "x": 900,
+            "y": 708
+          }
+        ],
+        "label": "South side gate"
+      }
+    ]
+  },
+  "structures": [
+    {
+      "id": "house",
+      "kind": "house",
+      "label": "House",
+      "heightIn": 168,
+      "outline": [
+        {
+          "x": 900,
+          "y": 72
+        },
+        {
+          "x": 1080,
+          "y": 72
+        },
+        {
+          "x": 1080,
+          "y": 312
+        },
+        {
+          "x": 1368,
+          "y": 312
+        },
+        {
+          "x": 1368,
+          "y": 672
+        },
+        {
+          "x": 900,
+          "y": 672
+        }
+      ],
+      "estimated": true
+    },
+    {
+      "id": "garage",
+      "kind": "garage",
+      "label": "Garage",
+      "heightIn": 144,
+      "outline": [
+        {
+          "x": 1080,
+          "y": 72
+        },
+        {
+          "x": 1368,
+          "y": 72
+        },
+        {
+          "x": 1368,
+          "y": 312
+        },
+        {
+          "x": 1080,
+          "y": 312
+        }
+      ],
+      "estimated": true
+    },
+    {
+      "id": "driveway",
+      "kind": "driveway",
+      "label": "Driveway",
+      "heightIn": 0,
+      "outline": [
+        {
+          "x": 1368,
+          "y": 196
+        },
+        {
+          "x": 1800,
+          "y": 196
+        },
+        {
+          "x": 1800,
+          "y": 312
+        },
+        {
+          "x": 1368,
+          "y": 312
+        }
+      ]
+    },
+    {
+      "id": "porch",
+      "kind": "porch",
+      "label": "Porch",
+      "heightIn": 6,
+      "outline": [
+        {
+          "x": 1368,
+          "y": 545.5
+        },
+        {
+          "x": 1440.4,
+          "y": 545.5
+        },
+        {
+          "x": 1440.4,
+          "y": 665.5
+        },
+        {
+          "x": 1368,
+          "y": 665.5
+        }
+      ],
+      "estimated": true
+    },
+    {
+      "id": "patio",
+      "kind": "patio",
+      "label": "Covered patio",
+      "heightIn": 108,
+      "outline": [
+        {
+          "x": 810,
+          "y": 186
+        },
+        {
+          "x": 900,
+          "y": 186
+        },
+        {
+          "x": 900,
+          "y": 354
+        },
+        {
+          "x": 810,
+          "y": 354
+        }
+      ],
+      "estimated": true
+    },
+    {
+      "id": "ac",
+      "kind": "ac_unit",
+      "label": "AC",
+      "heightIn": 36,
+      "outline": [
+        {
+          "x": 856,
+          "y": 468
+        },
+        {
+          "x": 888,
+          "y": 468
+        },
+        {
+          "x": 888,
+          "y": 500
+        },
+        {
+          "x": 856,
+          "y": 500
+        }
+      ],
+      "estimated": true
+    },
+    {
+      "id": "tap_street",
+      "kind": "spigot",
+      "label": "Tap",
+      "heightIn": 18,
+      "outline": [
+        {
+          "x": 1766,
+          "y": 144
+        },
+        {
+          "x": 1774,
+          "y": 144
+        },
+        {
+          "x": 1774,
+          "y": 152
+        },
+        {
+          "x": 1766,
+          "y": 152
+        }
+      ],
+      "estimated": true
+    },
+    {
+      "id": "rainbarrel",
+      "kind": "rain_barrel",
+      "label": "Rain barrel",
+      "heightIn": 40,
+      "outline": [
+        {
+          "x": 897.1,
+          "y": 662.6
+        },
+        {
+          "x": 890.6,
+          "y": 669.1
+        },
+        {
+          "x": 881.4,
+          "y": 669.1
+        },
+        {
+          "x": 874.9,
+          "y": 662.6
+        },
+        {
+          "x": 874.9,
+          "y": 653.4
+        },
+        {
+          "x": 881.4,
+          "y": 646.9
+        },
+        {
+          "x": 890.6,
+          "y": 646.9
+        },
+        {
+          "x": 897.1,
+          "y": 653.4
+        }
+      ],
+      "estimated": true
+    },
+    {
+      "id": "lip",
+      "kind": "step",
+      "label": "Concrete lip (step up)",
+      "heightIn": 6,
+      "outline": [
+        {
+          "x": 190,
+          "y": 0
+        },
+        {
+          "x": 196,
+          "y": 0
+        },
+        {
+          "x": 196,
+          "y": 744
+        },
+        {
+          "x": 190,
+          "y": 744
+        }
+      ],
+      "estimated": true
+    },
+    {
+      "id": "trellis",
+      "kind": "trellis_arch",
+      "label": "Arch trellis tunnel",
+      "heightIn": 84,
+      "outline": [
+        {
+          "x": 28,
+          "y": 158
+        },
+        {
+          "x": 132,
+          "y": 158
+        },
+        {
+          "x": 132,
+          "y": 356
+        },
+        {
+          "x": 28,
+          "y": 356
+        }
+      ]
+    },
+    {
+      "id": "birdbath",
+      "kind": "birdbath",
+      "label": "Birdbath",
+      "heightIn": 30,
+      "outline": [
+        {
+          "x": 259.1,
+          "y": 264.6
+        },
+        {
+          "x": 252.6,
+          "y": 271.1
+        },
+        {
+          "x": 243.4,
+          "y": 271.1
+        },
+        {
+          "x": 236.9,
+          "y": 264.6
+        },
+        {
+          "x": 236.9,
+          "y": 255.4
+        },
+        {
+          "x": 243.4,
+          "y": 248.9
+        },
+        {
+          "x": 252.6,
+          "y": 248.9
+        },
+        {
+          "x": 259.1,
+          "y": 255.4
+        }
+      ],
+      "estimated": true
+    },
+    {
+      "id": "pole",
+      "kind": "other",
+      "label": "Utility pole",
+      "heightIn": 420,
+      "outline": [
+        {
+          "x": 19.5,
+          "y": 562.3
+        },
+        {
+          "x": 16.3,
+          "y": 565.5
+        },
+        {
+          "x": 11.7,
+          "y": 565.5
+        },
+        {
+          "x": 8.5,
+          "y": 562.3
+        },
+        {
+          "x": 8.5,
+          "y": 557.7
+        },
+        {
+          "x": 11.7,
+          "y": 554.5
+        },
+        {
+          "x": 16.3,
+          "y": 554.5
+        },
+        {
+          "x": 19.5,
+          "y": 557.7
+        }
+      ],
+      "estimated": true
+    },
+    {
+      "id": "frontdoor",
+      "kind": "other",
+      "label": "Front door",
+      "heightIn": 80,
+      "outline": [
+        {
+          "x": 1362,
+          "y": 560
+        },
+        {
+          "x": 1368,
+          "y": 560
+        },
+        {
+          "x": 1368,
+          "y": 596
+        },
+        {
+          "x": 1362,
+          "y": 596
+        }
+      ],
+      "estimated": true
+    }
+  ],
+  "trees": [
+    {
+      "id": "oak_n",
+      "name": "North oak",
+      "trunk": {
+        "x": 96,
+        "y": 84
+      },
+      "canopyRadius": 360,
+      "canopyHeight": 600,
+      "deciduous": true,
+      "estimated": true
+    },
+    {
+      "id": "oak_s",
+      "name": "South oak",
+      "trunk": {
+        "x": 420,
+        "y": 570
+      },
+      "canopyRadius": 330,
+      "canopyHeight": 600,
+      "deciduous": true,
+      "estimated": true
+    },
+    {
+      "id": "ros_s",
+      "name": "Rose of Sharon",
+      "trunk": {
+        "x": 1150,
+        "y": 700
+      },
+      "canopyRadius": 48,
+      "canopyHeight": 120,
+      "deciduous": true,
+      "estimated": true
+    }
+  ],
+  "areas": [
+    {
+      "id": "a1e",
+      "code": "1E",
+      "name": "Tunnel East",
+      "shape": [
+        {
+          "p": {
+            "x": 98,
+            "y": 160
+          }
+        },
+        {
+          "p": {
+            "x": 130,
+            "y": 160
+          }
+        },
+        {
+          "p": {
+            "x": 130,
+            "y": 354
+          }
+        },
+        {
+          "p": {
+            "x": 98,
+            "y": 354
+          }
+        }
+      ],
+      "kind": "in_ground",
+      "location": "Under arch trellis, east of mat path, along back fence",
+      "sunEst": "Full sun"
+    },
+    {
+      "id": "a1w",
+      "code": "1W",
+      "name": "Tunnel West",
+      "shape": [
+        {
+          "p": {
+            "x": 30,
+            "y": 160
+          }
+        },
+        {
+          "p": {
+            "x": 62,
+            "y": 160
+          }
+        },
+        {
+          "p": {
+            "x": 62,
+            "y": 354
+          }
+        },
+        {
+          "p": {
+            "x": 30,
+            "y": 354
+          }
+        }
+      ],
+      "kind": "in_ground",
+      "location": "Under arch trellis, along back fence",
+      "sunEst": "Full sun"
+    },
+    {
+      "id": "a2",
+      "code": "2",
+      "name": "Meter Strip",
+      "shape": [
+        {
+          "p": {
+            "x": 18,
+            "y": 390
+          }
+        },
+        {
+          "p": {
+            "x": 48,
+            "y": 390
+          }
+        },
+        {
+          "p": {
+            "x": 48,
+            "y": 486
+          }
+        },
+        {
+          "p": {
+            "x": 18,
+            "y": 486
+          }
+        }
+      ],
+      "kind": "in_ground",
+      "location": "Back fence, south of tunnel (gas meter is on the neighbor's side)",
+      "sunEst": "Full–part",
+      "estimated": true
+    },
+    {
+      "id": "a3",
+      "code": "3",
+      "name": "Birdbath Bed",
+      "shape": [
+        {
+          "p": {
+            "x": 146,
+            "y": 200
+          }
+        },
+        {
+          "p": {
+            "x": 188,
+            "y": 200
+          }
+        },
+        {
+          "p": {
+            "x": 188,
+            "y": 296
+          }
+        },
+        {
+          "p": {
+            "x": 146,
+            "y": 296
+          }
+        }
+      ],
+      "kind": "raised",
+      "raisedHeightIn": 12,
+      "location": "West of the concrete lip, in front of the tunnel beds (shorter and wider than the others)",
+      "sunEst": "Part shade",
+      "estimated": true
+    },
+    {
+      "id": "a4",
+      "code": "4",
+      "name": "Lily Border",
+      "shape": [
+        {
+          "p": {
+            "x": 196,
+            "y": 145.6
+          }
+        },
+        {
+          "p": {
+            "x": 220,
+            "y": 145.6
+          }
+        },
+        {
+          "p": {
+            "x": 220,
+            "y": 606
+          }
+        },
+        {
+          "p": {
+            "x": 196,
+            "y": 606
+          }
+        }
+      ],
+      "kind": "in_ground",
+      "edging": "concrete",
+      "location": "Straight bed along the house side of the concrete lip, behind the birdbath. Young redbuds in it.",
+      "sunEst": "Part shade",
+      "estimated": true,
+      "notes": "Ends located from satellite image (Dec 2026). Width ~2 ft is a guess."
+    },
+    {
+      "id": "a5a",
+      "code": "5a",
+      "name": "AC Bed North",
+      "shape": [
+        {
+          "p": {
+            "x": 736.5,
+            "y": 400.5
+          }
+        },
+        {
+          "p": {
+            "x": 762,
+            "y": 426
+          }
+        },
+        {
+          "p": {
+            "x": 719.5,
+            "y": 468.5
+          }
+        },
+        {
+          "p": {
+            "x": 694,
+            "y": 443
+          }
+        }
+      ],
+      "kind": "in_ground",
+      "location": "In the lawn south of the patio, angled NE–SW (north/west of the pair)",
+      "sunEst": "Afternoon sun",
+      "notes": "3 × 5 ft. East corner ~139\" off the house wall, 6 ft south and 4 ft west of the patio's SW corner."
+    },
+    {
+      "id": "a5b",
+      "code": "5b",
+      "name": "AC Bed South",
+      "shape": [
+        {
+          "p": {
+            "x": 786,
+            "y": 450
+          }
+        },
+        {
+          "p": {
+            "x": 811.5,
+            "y": 475.5
+          }
+        },
+        {
+          "p": {
+            "x": 769,
+            "y": 518
+          }
+        },
+        {
+          "p": {
+            "x": 743.5,
+            "y": 492.5
+          }
+        }
+      ],
+      "kind": "in_ground",
+      "location": "In the lawn south of the patio, angled NE–SW (south/east of the pair), 34\" from 5a",
+      "sunEst": "Afternoon sun",
+      "notes": "3 × 5 ft. East corner ~86\" off the house wall. AC unit is level with this bed."
+    },
+    {
+      "id": "a5c",
+      "code": "5c",
+      "name": "Back Patio Bed",
+      "shape": [
+        {
+          "p": {
+            "x": 786,
+            "y": 162
+          }
+        },
+        {
+          "p": {
+            "x": 900,
+            "y": 162
+          }
+        },
+        {
+          "p": {
+            "x": 900,
+            "y": 186
+          }
+        },
+        {
+          "p": {
+            "x": 810,
+            "y": 186
+          }
+        },
+        {
+          "p": {
+            "x": 810,
+            "y": 354
+          }
+        },
+        {
+          "p": {
+            "x": 900,
+            "y": 354
+          }
+        },
+        {
+          "p": {
+            "x": 900,
+            "y": 378
+          }
+        },
+        {
+          "p": {
+            "x": 786,
+            "y": 378
+          }
+        }
+      ],
+      "kind": "in_ground",
+      "location": "U-shaped bed wrapping the north, west and south sides of the covered patio",
+      "sunEst": "Afternoon sun",
+      "estimated": true,
+      "notes": "Widths (~2 ft) are a guess. May get redesigned."
+    },
+    {
+      "id": "a5d",
+      "code": "5d",
+      "name": "Patio North Wall Bed",
+      "shape": [
+        {
+          "p": {
+            "x": 876,
+            "y": 72
+          }
+        },
+        {
+          "p": {
+            "x": 900,
+            "y": 72
+          }
+        },
+        {
+          "p": {
+            "x": 900,
+            "y": 162
+          }
+        },
+        {
+          "p": {
+            "x": 876,
+            "y": 162
+          }
+        }
+      ],
+      "kind": "in_ground",
+      "location": "Along the back wall north of the patio, from the patio to the metal side fence",
+      "sunEst": "Part sun",
+      "estimated": true,
+      "notes": "About 2 ft wide. Empty in 2026."
+    },
+    {
+      "id": "a6",
+      "code": "6",
+      "name": "North Fence Border",
+      "shape": [
+        {
+          "p": {
+            "x": 196,
+            "y": 6
+          }
+        },
+        {
+          "p": {
+            "x": 880,
+            "y": 6
+          }
+        },
+        {
+          "p": {
+            "x": 880,
+            "y": 42
+          }
+        },
+        {
+          "p": {
+            "x": 196,
+            "y": 42
+          }
+        }
+      ],
+      "kind": "in_ground",
+      "location": "Along north wood fence (south-facing), from the concrete lip toward the house",
+      "sunEst": "Full sun",
+      "estimated": true
+    },
+    {
+      "id": "a7a",
+      "code": "7a",
+      "name": "Stock Tank 1",
+      "shape": [
+        {
+          "p": {
+            "x": 872,
+            "y": 686
+          },
+          "in": {
+            "x": 872,
+            "y": 679.4
+          }
+        },
+        {
+          "p": {
+            "x": 872,
+            "y": 696
+          },
+          "out": {
+            "x": 872,
+            "y": 702.6
+          }
+        },
+        {
+          "p": {
+            "x": 884,
+            "y": 708
+          },
+          "in": {
+            "x": 877.4,
+            "y": 708
+          },
+          "out": {
+            "x": 890.6,
+            "y": 708
+          }
+        },
+        {
+          "p": {
+            "x": 896,
+            "y": 696
+          },
+          "in": {
+            "x": 896,
+            "y": 702.6
+          }
+        },
+        {
+          "p": {
+            "x": 896,
+            "y": 686
+          },
+          "out": {
+            "x": 896,
+            "y": 679.4
+          }
+        },
+        {
+          "p": {
+            "x": 884,
+            "y": 674
+          },
+          "in": {
+            "x": 890.6,
+            "y": 674
+          },
+          "out": {
+            "x": 877.4,
+            "y": 674
+          }
+        }
+      ],
+      "kind": "stock_tank",
+      "raisedHeightIn": 24,
+      "location": "North tank of two, stacked N–S along the short fence by the south side gate",
+      "sunEst": "Part sun",
+      "estimated": true
+    },
+    {
+      "id": "a7b",
+      "code": "7b",
+      "name": "Stock Tank 2",
+      "shape": [
+        {
+          "p": {
+            "x": 872,
+            "y": 720
+          },
+          "in": {
+            "x": 872,
+            "y": 713.4
+          }
+        },
+        {
+          "p": {
+            "x": 872,
+            "y": 730
+          },
+          "out": {
+            "x": 872,
+            "y": 736.6
+          }
+        },
+        {
+          "p": {
+            "x": 884,
+            "y": 742
+          },
+          "in": {
+            "x": 877.4,
+            "y": 742
+          },
+          "out": {
+            "x": 890.6,
+            "y": 742
+          }
+        },
+        {
+          "p": {
+            "x": 896,
+            "y": 730
+          },
+          "in": {
+            "x": 896,
+            "y": 736.6
+          }
+        },
+        {
+          "p": {
+            "x": 896,
+            "y": 720
+          },
+          "out": {
+            "x": 896,
+            "y": 713.4
+          }
+        },
+        {
+          "p": {
+            "x": 884,
+            "y": 708
+          },
+          "in": {
+            "x": 890.6,
+            "y": 708
+          },
+          "out": {
+            "x": 877.4,
+            "y": 708
+          }
+        }
+      ],
+      "kind": "stock_tank",
+      "raisedHeightIn": 24,
+      "location": "South tank of two, stacked N–S along the short fence by the south side gate",
+      "sunEst": "Part sun",
+      "estimated": true
+    },
+    {
+      "id": "a8",
+      "code": "8",
+      "name": "Front Nandina Bed",
+      "shape": [
+        {
+          "p": {
+            "x": 1409.4,
+            "y": 312
+          }
+        },
+        {
+          "p": {
+            "x": 1444.4,
+            "y": 312
+          }
+        },
+        {
+          "p": {
+            "x": 1444.4,
+            "y": 521.5
+          }
+        },
+        {
+          "p": {
+            "x": 1409.4,
+            "y": 521.5
+          }
+        }
+      ],
+      "kind": "in_ground",
+      "location": "Yard side of the front walk, from 2 ft north of the walk's south end to the driveway",
+      "sunEst": "Morning sun",
+      "activeTo": 2026
+    },
+    {
+      "id": "a9",
+      "code": "9",
+      "name": "Porch Pots",
+      "shape": [
+        {
+          "p": {
+            "x": 1418,
+            "y": 556
+          }
+        },
+        {
+          "p": {
+            "x": 1436,
+            "y": 556
+          }
+        },
+        {
+          "p": {
+            "x": 1436,
+            "y": 660
+          }
+        },
+        {
+          "p": {
+            "x": 1418,
+            "y": 660
+          }
+        }
+      ],
+      "kind": "pots",
+      "location": "Brick-paver porch, south of front door",
+      "sunEst": "Morning sun",
+      "estimated": true
+    },
+    {
+      "id": "a10",
+      "code": "10",
+      "name": "North Canna Strip",
+      "shape": [
+        {
+          "p": {
+            "x": 960,
+            "y": 54
+          }
+        },
+        {
+          "p": {
+            "x": 1368,
+            "y": 54
+          }
+        },
+        {
+          "p": {
+            "x": 1368,
+            "y": 72
+          }
+        },
+        {
+          "p": {
+            "x": 960,
+            "y": 72
+          }
+        }
+      ],
+      "kind": "in_ground",
+      "location": "North side wall by trash cans",
+      "sunEst": "Mostly shade",
+      "estimated": true
+    },
+    {
+      "id": "a11",
+      "code": "11",
+      "name": "Driveway Shrub Line",
+      "shape": [
+        {
+          "p": {
+            "x": 1392,
+            "y": 166
+          }
+        },
+        {
+          "p": {
+            "x": 1752,
+            "y": 166
+          }
+        },
+        {
+          "p": {
+            "x": 1752,
+            "y": 196
+          }
+        },
+        {
+          "p": {
+            "x": 1392,
+            "y": 196
+          }
+        }
+      ],
+      "kind": "in_ground",
+      "location": "North edge of driveway",
+      "sunEst": "Part sun",
+      "estimated": true,
+      "notes": "3 crape myrtles, then an overgrown 3-in-one bush at the street end that needs clearing."
+    },
+    {
+      "id": "a12",
+      "code": "12",
+      "name": "South Wall Strip",
+      "shape": [
+        {
+          "p": {
+            "x": 904,
+            "y": 672
+          }
+        },
+        {
+          "p": {
+            "x": 1138,
+            "y": 672
+          }
+        },
+        {
+          "p": {
+            "x": 1138,
+            "y": 696
+          }
+        },
+        {
+          "p": {
+            "x": 904,
+            "y": 696
+          }
+        }
+      ],
+      "kind": "in_ground",
+      "location": "South side wall, from the back corner about halfway to the front; rose of Sharon at its end",
+      "sunEst": "Full sun",
+      "estimated": true
+    },
+    {
+      "id": "a8curved",
+      "code": "8",
+      "name": "Front Bed (curved draft)",
+      "shape": [
+        {
+          "p": {
+            "x": 1409.4,
+            "y": 312
+          }
+        },
+        {
+          "p": {
+            "x": 1560,
+            "y": 312
+          },
+          "out": {
+            "x": 1566,
+            "y": 425
+          }
+        },
+        {
+          "p": {
+            "x": 1456,
+            "y": 521.5
+          },
+          "in": {
+            "x": 1514,
+            "y": 526
+          }
+        },
+        {
+          "p": {
+            "x": 1409.4,
+            "y": 521.5
+          }
+        }
+      ],
+      "kind": "in_ground",
+      "location": "Front of house, porch to driveway",
+      "sunEst": "Morning sun",
+      "estimated": true,
+      "activeFrom": 2027,
+      "notes": "Draft. Left end stays at the porch; right end runs ~9.5 ft past today's bed along the driveway edge. Drag the curve to taste."
+    }
+  ],
+  "paths": [
+    {
+      "id": "mat",
+      "name": "Tunnel mat path",
+      "kind": "mat",
+      "widthIn": 36,
+      "centerline": [
+        {
+          "p": {
+            "x": 80,
+            "y": 160
+          }
+        },
+        {
+          "p": {
+            "x": 80,
+            "y": 354
+          }
+        }
+      ]
+    },
+    {
+      "id": "frontwalk",
+      "name": "Front walk (concrete)",
+      "kind": "concrete",
+      "widthIn": 41.4,
+      "centerline": [
+        {
+          "p": {
+            "x": 1388.7,
+            "y": 312
+          }
+        },
+        {
+          "p": {
+            "x": 1388.7,
+            "y": 545.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "stones2027",
+      "name": "Stepping stones (draft)",
+      "kind": "stepping_stones",
+      "widthIn": 24,
+      "stoneSizeIn": 16,
+      "spacingIn": 24,
+      "activeFrom": 2027,
+      "estimated": true,
+      "centerline": [
+        {
+          "p": {
+            "x": 1698,
+            "y": 330
+          },
+          "out": {
+            "x": 1650,
+            "y": 334
+          }
+        },
+        {
+          "p": {
+            "x": 1592,
+            "y": 372
+          },
+          "in": {
+            "x": 1606,
+            "y": 344
+          },
+          "out": {
+            "x": 1590,
+            "y": 440
+          }
+        },
+        {
+          "p": {
+            "x": 1456,
+            "y": 560
+          },
+          "in": {
+            "x": 1520,
+            "y": 560
+          }
+        }
+      ]
+    }
+  ],
+  "plants": [
+    {
+      "id": "tomato",
+      "name": "Tomato",
+      "family": "Solanaceae",
+      "spreadIn": 24,
+      "heightIn": 60,
+      "perennial": false,
+      "climber": false,
+      "sun": "full",
+      "color": "#d64541"
+    },
+    {
+      "id": "jalapeno",
+      "name": "Jalapeño",
+      "family": "Solanaceae",
+      "spreadIn": 18,
+      "heightIn": 30,
+      "perennial": false,
+      "climber": false,
+      "sun": "full",
+      "color": "#2e8b57"
+    },
+    {
+      "id": "serrano",
+      "name": "Serrano pepper",
+      "family": "Solanaceae",
+      "spreadIn": 18,
+      "heightIn": 36,
+      "perennial": false,
+      "climber": false,
+      "sun": "full",
+      "color": "#3c9d4e"
+    },
+    {
+      "id": "ghost_pepper",
+      "name": "Ghost chili",
+      "family": "Solanaceae",
+      "spreadIn": 24,
+      "heightIn": 42,
+      "perennial": false,
+      "climber": false,
+      "sun": "full",
+      "color": "#c0392b"
+    },
+    {
+      "id": "bell_purple",
+      "name": "Purple bell pepper",
+      "family": "Solanaceae",
+      "spreadIn": 18,
+      "heightIn": 30,
+      "perennial": false,
+      "climber": false,
+      "sun": "full",
+      "color": "#6c3483"
+    },
+    {
+      "id": "pole_bean",
+      "name": "Pole beans",
+      "family": "Fabaceae",
+      "spreadIn": 6,
+      "heightIn": 96,
+      "perennial": false,
+      "climber": true,
+      "sun": "full",
+      "color": "#58a55c"
+    },
+    {
+      "id": "hyacinth_bean",
+      "name": "Hyacinth bean",
+      "family": "Fabaceae",
+      "spreadIn": 12,
+      "heightIn": 120,
+      "perennial": false,
+      "climber": true,
+      "sun": "full",
+      "color": "#8e44ad"
+    },
+    {
+      "id": "red_clover",
+      "name": "Red clover",
+      "family": "Fabaceae",
+      "spreadIn": 12,
+      "heightIn": 18,
+      "perennial": true,
+      "climber": false,
+      "sun": "full",
+      "color": "#c2185b"
+    },
+    {
+      "id": "cucumber",
+      "name": "Cucumber",
+      "family": "Cucurbitaceae",
+      "spreadIn": 18,
+      "heightIn": 72,
+      "perennial": false,
+      "climber": true,
+      "sun": "full",
+      "color": "#7cb342"
+    },
+    {
+      "id": "spaghetti_squash",
+      "name": "Spaghetti squash",
+      "family": "Cucurbitaceae",
+      "spreadIn": 48,
+      "heightIn": 24,
+      "perennial": false,
+      "climber": true,
+      "sun": "full",
+      "color": "#f4d03f"
+    },
+    {
+      "id": "pumpkin",
+      "name": "Pumpkin",
+      "family": "Cucurbitaceae",
+      "spreadIn": 60,
+      "heightIn": 24,
+      "perennial": false,
+      "climber": true,
+      "sun": "full",
+      "color": "#e67e22"
+    },
+    {
+      "id": "patty_pan",
+      "name": "Patty pan squash",
+      "family": "Cucurbitaceae",
+      "spreadIn": 36,
+      "heightIn": 24,
+      "perennial": false,
+      "climber": false,
+      "sun": "full",
+      "color": "#f7dc6f"
+    },
+    {
+      "id": "bottle_gourd",
+      "name": "Indian bottle gourd",
+      "family": "Cucurbitaceae",
+      "spreadIn": 36,
+      "heightIn": 120,
+      "perennial": false,
+      "climber": true,
+      "sun": "full",
+      "color": "#a9cce3"
+    },
+    {
+      "id": "radish",
+      "name": "Radish",
+      "family": "Brassicaceae",
+      "spreadIn": 3,
+      "heightIn": 6,
+      "perennial": false,
+      "climber": false,
+      "sun": "full",
+      "color": "#e74c3c"
+    },
+    {
+      "id": "lettuce",
+      "name": "Lettuce",
+      "family": "Asteraceae",
+      "spreadIn": 9,
+      "heightIn": 8,
+      "perennial": false,
+      "climber": false,
+      "sun": "part",
+      "color": "#a3d977"
+    },
+    {
+      "id": "basil",
+      "name": "Basil",
+      "family": "Lamiaceae",
+      "spreadIn": 12,
+      "heightIn": 18,
+      "perennial": false,
+      "climber": false,
+      "sun": "full",
+      "color": "#27ae60"
+    },
+    {
+      "id": "dill",
+      "name": "Dill",
+      "family": "Apiaceae",
+      "spreadIn": 12,
+      "heightIn": 36,
+      "perennial": false,
+      "climber": false,
+      "sun": "full",
+      "color": "#b7d968"
+    },
+    {
+      "id": "marigold",
+      "name": "Marigold",
+      "family": "Asteraceae",
+      "spreadIn": 12,
+      "heightIn": 12,
+      "perennial": false,
+      "climber": false,
+      "sun": "full",
+      "color": "#f39c12"
+    },
+    {
+      "id": "snapdragon",
+      "name": "Snapdragon",
+      "family": "Plantaginaceae",
+      "spreadIn": 9,
+      "heightIn": 24,
+      "perennial": false,
+      "climber": false,
+      "sun": "full",
+      "color": "#ff6f91"
+    },
+    {
+      "id": "sunflower",
+      "name": "Sunflower",
+      "family": "Asteraceae",
+      "spreadIn": 18,
+      "heightIn": 84,
+      "perennial": false,
+      "climber": false,
+      "sun": "full",
+      "color": "#f1c40f"
+    },
+    {
+      "id": "dahlia",
+      "name": "Dahlia",
+      "family": "Asteraceae",
+      "spreadIn": 24,
+      "heightIn": 42,
+      "perennial": true,
+      "climber": false,
+      "sun": "full",
+      "color": "#e84393"
+    },
+    {
+      "id": "wildflower_mix",
+      "name": "Wildflower mix",
+      "family": "Mixed",
+      "spreadIn": 24,
+      "heightIn": 30,
+      "perennial": false,
+      "climber": false,
+      "sun": "full",
+      "color": "#b39ddb"
+    },
+    {
+      "id": "mixed_flowers",
+      "name": "Mixed flowers (pot)",
+      "family": "Mixed",
+      "spreadIn": 18,
+      "heightIn": 18,
+      "perennial": false,
+      "climber": false,
+      "sun": "full",
+      "color": "#f8a5c2"
+    },
+    {
+      "id": "coleus",
+      "name": "Coleus",
+      "family": "Lamiaceae",
+      "spreadIn": 18,
+      "heightIn": 24,
+      "perennial": false,
+      "climber": false,
+      "sun": "part",
+      "color": "#a93279"
+    },
+    {
+      "id": "sweet_potato_vine",
+      "name": "Sweet potato vine",
+      "family": "Convolvulaceae",
+      "spreadIn": 24,
+      "heightIn": 8,
+      "perennial": false,
+      "climber": false,
+      "sun": "full",
+      "color": "#9acd32"
+    },
+    {
+      "id": "canna",
+      "name": "Canna",
+      "family": "Cannaceae",
+      "spreadIn": 24,
+      "heightIn": 60,
+      "perennial": true,
+      "climber": false,
+      "sun": "full",
+      "color": "#e74c3c"
+    },
+    {
+      "id": "canna_yellow",
+      "name": "Canna (yellow)",
+      "family": "Cannaceae",
+      "spreadIn": 24,
+      "heightIn": 60,
+      "perennial": true,
+      "climber": false,
+      "sun": "part",
+      "color": "#f9e04b"
+    },
+    {
+      "id": "hollyhock",
+      "name": "Hollyhock",
+      "family": "Malvaceae",
+      "spreadIn": 18,
+      "heightIn": 72,
+      "perennial": true,
+      "climber": false,
+      "sun": "full",
+      "color": "#f06292"
+    },
+    {
+      "id": "rose_mallow",
+      "name": "Rose mallow (pot)",
+      "family": "Malvaceae",
+      "spreadIn": 36,
+      "heightIn": 48,
+      "perennial": true,
+      "climber": false,
+      "sun": "full",
+      "color": "#ff4f81"
+    },
+    {
+      "id": "lily",
+      "name": "Lily",
+      "family": "Liliaceae",
+      "spreadIn": 9,
+      "heightIn": 36,
+      "perennial": true,
+      "climber": false,
+      "sun": "part",
+      "color": "#ff8a65"
+    },
+    {
+      "id": "tulip",
+      "name": "Tulip",
+      "family": "Liliaceae",
+      "spreadIn": 6,
+      "heightIn": 18,
+      "perennial": true,
+      "climber": false,
+      "sun": "full",
+      "color": "#e53935"
+    },
+    {
+      "id": "daffodil",
+      "name": "Daffodil",
+      "family": "Amaryllidaceae",
+      "spreadIn": 6,
+      "heightIn": 16,
+      "perennial": true,
+      "climber": false,
+      "sun": "full",
+      "color": "#ffeb3b"
+    },
+    {
+      "id": "crocus",
+      "name": "Crocus",
+      "family": "Iridaceae",
+      "spreadIn": 4,
+      "heightIn": 4,
+      "perennial": true,
+      "climber": false,
+      "sun": "full",
+      "color": "#9575cd"
+    },
+    {
+      "id": "strawberry",
+      "name": "Strawberry",
+      "family": "Rosaceae",
+      "spreadIn": 12,
+      "heightIn": 8,
+      "perennial": true,
+      "climber": false,
+      "sun": "full",
+      "color": "#e53958"
+    },
+    {
+      "id": "milkweed",
+      "name": "Milkweed",
+      "family": "Apocynaceae",
+      "spreadIn": 18,
+      "heightIn": 36,
+      "perennial": true,
+      "climber": false,
+      "sun": "full",
+      "color": "#ef8f3a"
+    },
+    {
+      "id": "bee_balm",
+      "name": "Bee balm",
+      "family": "Lamiaceae",
+      "spreadIn": 24,
+      "heightIn": 36,
+      "perennial": true,
+      "climber": false,
+      "sun": "full",
+      "color": "#c2185b"
+    },
+    {
+      "id": "black_eyed_susan",
+      "name": "Black-eyed Susan",
+      "family": "Asteraceae",
+      "spreadIn": 18,
+      "heightIn": 30,
+      "perennial": true,
+      "climber": false,
+      "sun": "full",
+      "color": "#f9a825"
+    },
+    {
+      "id": "spider_plant",
+      "name": "Spider plant",
+      "family": "Asparagaceae",
+      "spreadIn": 18,
+      "heightIn": 12,
+      "perennial": true,
+      "climber": false,
+      "sun": "part",
+      "color": "#9ccc65"
+    },
+    {
+      "id": "nandina",
+      "name": "Nandina",
+      "family": "Berberidaceae",
+      "spreadIn": 36,
+      "heightIn": 48,
+      "perennial": true,
+      "climber": false,
+      "sun": "part",
+      "color": "#8d6e63"
+    },
+    {
+      "id": "balloon_flower",
+      "name": "Balloon flower",
+      "family": "Campanulaceae",
+      "spreadIn": 15,
+      "heightIn": 24,
+      "perennial": true,
+      "climber": false,
+      "sun": "full",
+      "color": "#5c6bc0"
+    },
+    {
+      "id": "purple_shamrock",
+      "name": "Purple shamrock",
+      "family": "Oxalidaceae",
+      "spreadIn": 12,
+      "heightIn": 10,
+      "perennial": true,
+      "climber": false,
+      "sun": "part",
+      "color": "#6a1b9a"
+    },
+    {
+      "id": "redbud",
+      "name": "Redbud (young)",
+      "family": "Fabaceae",
+      "spreadIn": 48,
+      "heightIn": 96,
+      "perennial": true,
+      "climber": false,
+      "sun": "part",
+      "color": "#d81b60"
+    },
+    {
+      "id": "shrub_clump",
+      "name": "Overgrown bush (to clear)",
+      "family": "Mixed",
+      "spreadIn": 72,
+      "heightIn": 84,
+      "perennial": true,
+      "climber": false,
+      "sun": "part",
+      "color": "#6d8b52"
+    },
+    {
+      "id": "crape_myrtle",
+      "name": "Crape myrtle",
+      "family": "Lythraceae",
+      "spreadIn": 72,
+      "heightIn": 144,
+      "perennial": true,
+      "climber": false,
+      "sun": "full",
+      "color": "#ec407a"
+    },
+    {
+      "id": "malabar_spinach",
+      "name": "Malabar spinach",
+      "family": "Basellaceae",
+      "spreadIn": 12,
+      "heightIn": 96,
+      "perennial": false,
+      "climber": true,
+      "sun": "full",
+      "color": "#4a7c3f"
+    },
+    {
+      "id": "moonflower",
+      "name": "Moonflower",
+      "family": "Convolvulaceae",
+      "spreadIn": 12,
+      "heightIn": 120,
+      "perennial": false,
+      "climber": true,
+      "sun": "full",
+      "color": "#eceff1"
+    },
+    {
+      "id": "morning_glory",
+      "name": "Morning glory",
+      "family": "Convolvulaceae",
+      "spreadIn": 12,
+      "heightIn": 120,
+      "perennial": false,
+      "climber": true,
+      "sun": "full",
+      "color": "#3f51b5"
+    }
+  ],
+  "water": [
+    {
+      "id": "hose_main",
+      "kind": "hose",
+      "label": "Hose from street tap to back yard",
+      "estimated": true,
+      "points": [
+        {
+          "x": 1770,
+          "y": 152
+        },
+        {
+          "x": 1384,
+          "y": 152
+        },
+        {
+          "x": 1374,
+          "y": 44
+        },
+        {
+          "x": 900,
+          "y": 44
+        },
+        {
+          "x": 860,
+          "y": 60
+        }
+      ]
+    }
+  ],
+  "seasons": [
+    {
+      "year": 2026,
+      "placements": [
+        {
+          "id": "p1",
+          "plantTypeId": "pole_bean",
+          "areaId": "a1e",
+          "at": {
+            "x": 114,
+            "y": 176.2
+          },
+          "result": "great",
+          "count": 8
+        },
+        {
+          "id": "p2",
+          "plantTypeId": "cucumber",
+          "areaId": "a1e",
+          "at": {
+            "x": 114,
+            "y": 208.5
+          },
+          "result": "great"
+        },
+        {
+          "id": "p3",
+          "plantTypeId": "spaghetti_squash",
+          "areaId": "a1e",
+          "at": {
+            "x": 114,
+            "y": 240.8
+          },
+          "result": "great"
+        },
+        {
+          "id": "p4",
+          "plantTypeId": "radish",
+          "areaId": "a1e",
+          "at": {
+            "x": 114,
+            "y": 273.2
+          },
+          "result": "great",
+          "count": 12
+        },
+        {
+          "id": "p5",
+          "plantTypeId": "hyacinth_bean",
+          "areaId": "a1e",
+          "at": {
+            "x": 114,
+            "y": 305.5
+          },
+          "result": "great"
+        },
+        {
+          "id": "p6",
+          "plantTypeId": "tomato",
+          "areaId": "a1e",
+          "at": {
+            "x": 114,
+            "y": 337.8
+          },
+          "result": "great"
+        },
+        {
+          "id": "p7",
+          "plantTypeId": "pumpkin",
+          "areaId": "a1w",
+          "at": {
+            "x": 46,
+            "y": 184.3
+          },
+          "result": "great"
+        },
+        {
+          "id": "p8",
+          "plantTypeId": "patty_pan",
+          "areaId": "a1w",
+          "at": {
+            "x": 46,
+            "y": 232.8
+          },
+          "result": "great"
+        },
+        {
+          "id": "p9",
+          "plantTypeId": "bottle_gourd",
+          "areaId": "a1w",
+          "at": {
+            "x": 46,
+            "y": 281.3
+          },
+          "result": "great"
+        },
+        {
+          "id": "p10",
+          "plantTypeId": "tomato",
+          "areaId": "a1w",
+          "at": {
+            "x": 46,
+            "y": 329.8
+          },
+          "result": "great"
+        },
+        {
+          "id": "p11",
+          "plantTypeId": "canna",
+          "areaId": "a2",
+          "at": {
+            "x": 33,
+            "y": 406
+          },
+          "result": "good"
+        },
+        {
+          "id": "p12",
+          "plantTypeId": "hollyhock",
+          "areaId": "a2",
+          "at": {
+            "x": 33,
+            "y": 438
+          },
+          "result": "good"
+        },
+        {
+          "id": "p13",
+          "plantTypeId": "wildflower_mix",
+          "areaId": "a2",
+          "at": {
+            "x": 33,
+            "y": 470
+          },
+          "result": "good"
+        },
+        {
+          "id": "p14",
+          "plantTypeId": "sunflower",
+          "areaId": "a3",
+          "at": {
+            "x": 167,
+            "y": 222
+          },
+          "result": "good"
+        },
+        {
+          "id": "p15",
+          "plantTypeId": "dahlia",
+          "areaId": "a3",
+          "at": {
+            "x": 158,
+            "y": 262
+          },
+          "result": "good"
+        },
+        {
+          "id": "p16",
+          "plantTypeId": "snapdragon",
+          "areaId": "a3",
+          "at": {
+            "x": 178,
+            "y": 278
+          },
+          "result": "good"
+        },
+        {
+          "id": "p17",
+          "plantTypeId": "redbud",
+          "areaId": "a4",
+          "at": {
+            "x": 208,
+            "y": 223
+          },
+          "result": "good",
+          "notes": "young tree; count and spots estimated"
+        },
+        {
+          "id": "p18",
+          "plantTypeId": "redbud",
+          "areaId": "a4",
+          "at": {
+            "x": 208,
+            "y": 375
+          },
+          "result": "good",
+          "notes": "young tree; count and spots estimated"
+        },
+        {
+          "id": "p19",
+          "plantTypeId": "redbud",
+          "areaId": "a4",
+          "at": {
+            "x": 208,
+            "y": 529
+          },
+          "result": "good",
+          "notes": "young tree; count and spots estimated"
+        },
+        {
+          "id": "p20",
+          "plantTypeId": "lily",
+          "areaId": "a4",
+          "at": {
+            "x": 208,
+            "y": 175
+          },
+          "result": "good"
+        },
+        {
+          "id": "p21",
+          "plantTypeId": "tulip",
+          "areaId": "a4",
+          "at": {
+            "x": 208,
+            "y": 265
+          },
+          "result": "good"
+        },
+        {
+          "id": "p22",
+          "plantTypeId": "daffodil",
+          "areaId": "a4",
+          "at": {
+            "x": 208,
+            "y": 300
+          },
+          "result": "good"
+        },
+        {
+          "id": "p23",
+          "plantTypeId": "lily",
+          "areaId": "a4",
+          "at": {
+            "x": 208,
+            "y": 335
+          },
+          "result": "good"
+        },
+        {
+          "id": "p24",
+          "plantTypeId": "tulip",
+          "areaId": "a4",
+          "at": {
+            "x": 208,
+            "y": 420
+          },
+          "result": "good"
+        },
+        {
+          "id": "p25",
+          "plantTypeId": "daffodil",
+          "areaId": "a4",
+          "at": {
+            "x": 208,
+            "y": 455
+          },
+          "result": "good"
+        },
+        {
+          "id": "p26",
+          "plantTypeId": "lily",
+          "areaId": "a4",
+          "at": {
+            "x": 208,
+            "y": 590
+          },
+          "result": "good"
+        },
+        {
+          "id": "p27",
+          "plantTypeId": "lettuce",
+          "areaId": "a5a",
+          "at": {
+            "x": 745.3,
+            "y": 417.6
+          },
+          "result": "great"
+        },
+        {
+          "id": "p28",
+          "plantTypeId": "jalapeno",
+          "areaId": "a5a",
+          "at": {
+            "x": 736.8,
+            "y": 426.1
+          },
+          "result": "great"
+        },
+        {
+          "id": "p29",
+          "plantTypeId": "serrano",
+          "areaId": "a5a",
+          "at": {
+            "x": 728.3,
+            "y": 434.6
+          },
+          "result": "great"
+        },
+        {
+          "id": "p30",
+          "plantTypeId": "ghost_pepper",
+          "areaId": "a5a",
+          "at": {
+            "x": 719.8,
+            "y": 443.1
+          },
+          "result": "great"
+        },
+        {
+          "id": "p31",
+          "plantTypeId": "bell_purple",
+          "areaId": "a5a",
+          "at": {
+            "x": 711.3,
+            "y": 451.6
+          },
+          "result": "great"
+        },
+        {
+          "id": "p32",
+          "plantTypeId": "basil",
+          "areaId": "a5b",
+          "at": {
+            "x": 794.8,
+            "y": 467.1
+          },
+          "result": "good"
+        },
+        {
+          "id": "p33",
+          "plantTypeId": "tomato",
+          "areaId": "a5b",
+          "at": {
+            "x": 786.3,
+            "y": 475.6
+          },
+          "result": "good"
+        },
+        {
+          "id": "p34",
+          "plantTypeId": "marigold",
+          "areaId": "a5b",
+          "at": {
+            "x": 777.8,
+            "y": 484.1
+          },
+          "result": "good"
+        },
+        {
+          "id": "p35",
+          "plantTypeId": "snapdragon",
+          "areaId": "a5b",
+          "at": {
+            "x": 769.3,
+            "y": 492.6
+          },
+          "result": "good"
+        },
+        {
+          "id": "p36",
+          "plantTypeId": "dill",
+          "areaId": "a5b",
+          "at": {
+            "x": 760.8,
+            "y": 501.1
+          },
+          "result": "good"
+        },
+        {
+          "id": "p37",
+          "plantTypeId": "tomato",
+          "areaId": "a6",
+          "at": {
+            "x": 448.8,
+            "y": 24
+          },
+          "result": "great"
+        },
+        {
+          "id": "p38",
+          "plantTypeId": "strawberry",
+          "areaId": "a6",
+          "at": {
+            "x": 506.3,
+            "y": 24
+          },
+          "result": "great"
+        },
+        {
+          "id": "p39",
+          "plantTypeId": "marigold",
+          "areaId": "a6",
+          "at": {
+            "x": 563.8,
+            "y": 24
+          },
+          "result": "great"
+        },
+        {
+          "id": "p40",
+          "plantTypeId": "tomato",
+          "areaId": "a6",
+          "at": {
+            "x": 621.3,
+            "y": 24
+          },
+          "result": "great"
+        },
+        {
+          "id": "p41",
+          "plantTypeId": "rose_mallow",
+          "areaId": "a6",
+          "at": {
+            "x": 678.8,
+            "y": 24
+          },
+          "result": "great"
+        },
+        {
+          "id": "p42",
+          "plantTypeId": "milkweed",
+          "areaId": "a6",
+          "at": {
+            "x": 736.3,
+            "y": 24
+          },
+          "result": "great"
+        },
+        {
+          "id": "p43",
+          "plantTypeId": "sweet_potato_vine",
+          "areaId": "a6",
+          "at": {
+            "x": 793.8,
+            "y": 24
+          },
+          "result": "great"
+        },
+        {
+          "id": "p44",
+          "plantTypeId": "mixed_flowers",
+          "areaId": "a6",
+          "at": {
+            "x": 851.3,
+            "y": 24
+          },
+          "result": "great",
+          "notes": "pots of mixed flowers"
+        },
+        {
+          "id": "p45",
+          "plantTypeId": "bee_balm",
+          "areaId": "a7a",
+          "at": {
+            "x": 884,
+            "y": 682
+          },
+          "result": "great"
+        },
+        {
+          "id": "p46",
+          "plantTypeId": "black_eyed_susan",
+          "areaId": "a7a",
+          "at": {
+            "x": 884,
+            "y": 700
+          },
+          "result": "great"
+        },
+        {
+          "id": "p47",
+          "plantTypeId": "spider_plant",
+          "areaId": "a7b",
+          "at": {
+            "x": 884,
+            "y": 716
+          },
+          "result": "great"
+        },
+        {
+          "id": "p48",
+          "plantTypeId": "wildflower_mix",
+          "areaId": "a7b",
+          "at": {
+            "x": 884,
+            "y": 734
+          },
+          "result": "great"
+        },
+        {
+          "id": "p49",
+          "plantTypeId": "nandina",
+          "areaId": "a8",
+          "at": {
+            "x": 1427,
+            "y": 336
+          },
+          "result": "good"
+        },
+        {
+          "id": "p50",
+          "plantTypeId": "nandina",
+          "areaId": "a8",
+          "at": {
+            "x": 1427,
+            "y": 408
+          },
+          "result": "good"
+        },
+        {
+          "id": "p51",
+          "plantTypeId": "nandina",
+          "areaId": "a8",
+          "at": {
+            "x": 1427,
+            "y": 480
+          },
+          "result": "good"
+        },
+        {
+          "id": "p52",
+          "plantTypeId": "marigold",
+          "areaId": "a8",
+          "at": {
+            "x": 1418,
+            "y": 372
+          },
+          "result": "good"
+        },
+        {
+          "id": "p53",
+          "plantTypeId": "red_clover",
+          "areaId": "a8",
+          "at": {
+            "x": 1436,
+            "y": 372
+          },
+          "result": "good"
+        },
+        {
+          "id": "p54",
+          "plantTypeId": "dahlia",
+          "areaId": "a8",
+          "at": {
+            "x": 1427,
+            "y": 444
+          },
+          "result": "good"
+        },
+        {
+          "id": "p55",
+          "plantTypeId": "balloon_flower",
+          "areaId": "a8",
+          "at": {
+            "x": 1420,
+            "y": 506
+          },
+          "result": "good"
+        },
+        {
+          "id": "p56",
+          "plantTypeId": "purple_shamrock",
+          "areaId": "a8",
+          "at": {
+            "x": 1437,
+            "y": 506
+          },
+          "result": "good"
+        },
+        {
+          "id": "p57",
+          "plantTypeId": "coleus",
+          "areaId": "a9",
+          "at": {
+            "x": 1427,
+            "y": 564.7
+          },
+          "result": "great"
+        },
+        {
+          "id": "p58",
+          "plantTypeId": "coleus",
+          "areaId": "a9",
+          "at": {
+            "x": 1427,
+            "y": 582
+          },
+          "result": "great"
+        },
+        {
+          "id": "p59",
+          "plantTypeId": "coleus",
+          "areaId": "a9",
+          "at": {
+            "x": 1427,
+            "y": 599.3
+          },
+          "result": "great"
+        },
+        {
+          "id": "p60",
+          "plantTypeId": "coleus",
+          "areaId": "a9",
+          "at": {
+            "x": 1427,
+            "y": 616.7
+          },
+          "result": "great"
+        },
+        {
+          "id": "p61",
+          "plantTypeId": "mixed_flowers",
+          "areaId": "a9",
+          "at": {
+            "x": 1427,
+            "y": 634
+          },
+          "result": "great"
+        },
+        {
+          "id": "p62",
+          "plantTypeId": "sweet_potato_vine",
+          "areaId": "a9",
+          "at": {
+            "x": 1427,
+            "y": 651.3
+          },
+          "result": "great"
+        },
+        {
+          "id": "p63",
+          "plantTypeId": "canna_yellow",
+          "areaId": "a10",
+          "at": {
+            "x": 994,
+            "y": 63
+          },
+          "result": "great"
+        },
+        {
+          "id": "p64",
+          "plantTypeId": "canna_yellow",
+          "areaId": "a10",
+          "at": {
+            "x": 1062,
+            "y": 63
+          },
+          "result": "great"
+        },
+        {
+          "id": "p65",
+          "plantTypeId": "canna_yellow",
+          "areaId": "a10",
+          "at": {
+            "x": 1130,
+            "y": 63
+          },
+          "result": "great"
+        },
+        {
+          "id": "p66",
+          "plantTypeId": "canna_yellow",
+          "areaId": "a10",
+          "at": {
+            "x": 1198,
+            "y": 63
+          },
+          "result": "great"
+        },
+        {
+          "id": "p67",
+          "plantTypeId": "canna_yellow",
+          "areaId": "a10",
+          "at": {
+            "x": 1266,
+            "y": 63
+          },
+          "result": "great"
+        },
+        {
+          "id": "p68",
+          "plantTypeId": "dahlia",
+          "areaId": "a10",
+          "at": {
+            "x": 1334,
+            "y": 63
+          },
+          "result": "great",
+          "notes": "at garage corner"
+        },
+        {
+          "id": "p69",
+          "plantTypeId": "crape_myrtle",
+          "areaId": "a11",
+          "at": {
+            "x": 1436,
+            "y": 181
+          },
+          "result": "great"
+        },
+        {
+          "id": "p70",
+          "plantTypeId": "crape_myrtle",
+          "areaId": "a11",
+          "at": {
+            "x": 1514,
+            "y": 181
+          },
+          "result": "great"
+        },
+        {
+          "id": "p71",
+          "plantTypeId": "crape_myrtle",
+          "areaId": "a11",
+          "at": {
+            "x": 1592,
+            "y": 181
+          },
+          "result": "great"
+        },
+        {
+          "id": "p72",
+          "plantTypeId": "shrub_clump",
+          "areaId": "a11",
+          "at": {
+            "x": 1690,
+            "y": 181
+          },
+          "result": "great",
+          "notes": "3 shrubs grown into one; clear it out"
+        },
+        {
+          "id": "p73",
+          "plantTypeId": "daffodil",
+          "areaId": "a12",
+          "at": {
+            "x": 918.6,
+            "y": 684
+          },
+          "result": "good"
+        },
+        {
+          "id": "p74",
+          "plantTypeId": "lily",
+          "areaId": "a12",
+          "at": {
+            "x": 947.9,
+            "y": 684
+          },
+          "result": "good"
+        },
+        {
+          "id": "p75",
+          "plantTypeId": "crocus",
+          "areaId": "a12",
+          "at": {
+            "x": 977.1,
+            "y": 684
+          },
+          "result": "good"
+        },
+        {
+          "id": "p76",
+          "plantTypeId": "tulip",
+          "areaId": "a12",
+          "at": {
+            "x": 1006.4,
+            "y": 684
+          },
+          "result": "good"
+        },
+        {
+          "id": "p77",
+          "plantTypeId": "daffodil",
+          "areaId": "a12",
+          "at": {
+            "x": 1035.6,
+            "y": 684
+          },
+          "result": "good"
+        },
+        {
+          "id": "p78",
+          "plantTypeId": "lily",
+          "areaId": "a12",
+          "at": {
+            "x": 1064.9,
+            "y": 684
+          },
+          "result": "good"
+        },
+        {
+          "id": "p79",
+          "plantTypeId": "crocus",
+          "areaId": "a12",
+          "at": {
+            "x": 1094.1,
+            "y": 684
+          },
+          "result": "good"
+        },
+        {
+          "id": "p80",
+          "plantTypeId": "tulip",
+          "areaId": "a12",
+          "at": {
+            "x": 1123.4,
+            "y": 684
+          },
+          "result": "good"
+        }
+      ]
+    },
+    {
+      "year": 2027,
+      "placements": []
+    }
+  ]
+}

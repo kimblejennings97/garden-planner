@@ -1,0 +1,347 @@
+// 3D view of the same garden data. Units in the scene are FEET; the lot centre sits at the origin.
+// Lot x (east) -> world X, lot y (south) -> world Z, height -> world Y.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Canvas, type ThreeEvent } from "@react-three/fiber";
+import { Line, OrbitControls } from "@react-three/drei";
+import * as THREE from "three";
+import type { Area, Garden, Pt, Selection, Structure, Tree, Walkway } from "../types";
+import { areaMetrics, areaPolygon, isActive, plantMap, season, stones } from "../model";
+import { bbox, dist, sample } from "../geometry";
+import { heatColor, leafOn, type AreaSun, type SunPos } from "../sun";
+
+const FT = 1 / 12;
+
+interface Props {
+  g: Garden;
+  year: number;
+  sel: Selection | null;
+  setSel: (s: Selection | null) => void;
+  sunPos: SunPos | null; // null = sun overlay off (use a pleasant default light)
+  sunDate: Date;
+  areaSun: Map<string, AreaSun> | null;
+  canvasRef: React.RefObject<HTMLCanvasElement | null>;
+}
+
+const SEL = "#1e88e5";
+
+const RAISE: Record<Area["kind"], number> = { raised: 10, stock_tank: 24, container: 18, pots: 14, in_ground: 2 };
+export const bedTop = (a: Area | undefined) => (a ? a.raisedHeightIn ?? RAISE[a.kind] : 0);
+
+const EDGE: Record<string, string> = {
+  wood: "#8a6a45", concrete: "#b5b3ab", brick: "#9c4a35", stone: "#8a877c", metal: "#9aa7b0", none: "#5e4430",
+};
+
+/** THREE.Shape in the shape's XY plane; mesh is then rotated -90° about X so it extrudes upward. */
+function toShape(pts: Pt[]) {
+  const s = new THREE.Shape();
+  pts.forEach((p, i) => (i ? s.lineTo(p.x * FT, -p.y * FT) : s.moveTo(p.x * FT, -p.y * FT)));
+  s.closePath();
+  return s;
+}
+
+function Prism({ pts, heightIn, baseIn = 0, top, side, opacity = 1, selected, onClick, cast = true }: {
+  pts: Pt[]; heightIn: number; baseIn?: number; top: string; side: string; opacity?: number;
+  selected?: boolean; onClick?: (e: ThreeEvent<MouseEvent>) => void; cast?: boolean;
+}) {
+  const geo = useMemo(() => new THREE.ExtrudeGeometry(toShape(pts), { depth: Math.max(0.02, heightIn * FT), bevelEnabled: false }), [pts, heightIn]);
+  useEffect(() => () => geo.dispose(), [geo]);
+  const emissive = selected ? SEL : "#000000";
+  return (
+    <mesh geometry={geo} rotation={[-Math.PI / 2, 0, 0]} position={[0, baseIn * FT, 0]} castShadow={cast} receiveShadow onClick={onClick}>
+      <meshStandardMaterial attach="material-0" color={top} transparent={opacity < 1} opacity={opacity} emissive={emissive} emissiveIntensity={selected ? 0.35 : 0} roughness={0.9} />
+      <meshStandardMaterial attach="material-1" color={side} transparent={opacity < 1} opacity={opacity} emissive={emissive} emissiveIntensity={selected ? 0.35 : 0} roughness={0.9} />
+    </mesh>
+  );
+}
+
+const STRUCT: Record<Structure["kind"], { top: string; side: string }> = {
+  house: { top: "#6f747b", side: "#efe5d2" },
+  garage: { top: "#6f747b", side: "#e6dcc8" },
+  driveway: { top: "#cfcdc8", side: "#b9b7b1" },
+  porch: { top: "#b9765a", side: "#9c5f47" },
+  patio: { top: "#8d8f92", side: "#d8d4cc" },
+  ac_unit: { top: "#90a4ae", side: "#b0bec5" },
+  rain_barrel: { top: "#3e5f7d", side: "#4f7392" },
+  trellis_arch: { top: "#555", side: "#555" },
+  birdbath: { top: "#a7c9e2", side: "#c8c4bb" },
+  step: { top: "#cfccc3", side: "#b8b4aa" },
+  spigot: { top: "#0277bd", side: "#0277bd" },
+  other: { top: "#bdbdbd", side: "#9e9e9e" },
+};
+
+function StructureMesh({ st, selected, onClick }: { st: Structure; selected: boolean; onClick: (e: ThreeEvent<MouseEvent>) => void }) {
+  const c = STRUCT[st.kind];
+  if (st.kind === "trellis_arch") return <TrellisArches st={st} />;
+  if (st.kind === "patio") {
+    // floor slab, corner posts, roof slab
+    const roofT = 6;
+    return (
+      <group>
+        <Prism pts={st.outline} heightIn={4} top="#d8d4cc" side="#c7c2b8" selected={selected} onClick={onClick} />
+        {st.outline.map((p, i) => (
+          <mesh key={i} position={[p.x * FT, (st.heightIn - roofT) * FT / 2, p.y * FT]} castShadow>
+            <boxGeometry args={[0.35, (st.heightIn - roofT) * FT, 0.35]} />
+            <meshStandardMaterial color="#efe9de" />
+          </mesh>
+        ))}
+        <Prism pts={st.outline} baseIn={st.heightIn - roofT} heightIn={roofT} top={c.top} side="#efe9de" selected={selected} onClick={onClick} />
+      </group>
+    );
+  }
+  const h = st.kind === "driveway" ? 2 : st.kind === "porch" ? Math.max(2, st.heightIn) : st.heightIn;
+  return <Prism pts={st.outline} heightIn={h} top={c.top} side={c.side} selected={selected} onClick={onClick} cast={h > 6} />;
+}
+
+function TrellisArches({ st }: { st: Structure }) {
+  const b = bbox(st.outline);
+  const alongY = b.h >= b.w; // arches span the short side
+  const span = (alongY ? b.w : b.h) * FT, len = (alongY ? b.h : b.w) * FT;
+  const n = Math.max(2, Math.round(len / 2) + 1);
+  const r = span / 2, sy = (st.heightIn * FT) / r;
+  return (
+    <group>
+      {Array.from({ length: n }, (_, i) => {
+        const t = (i / (n - 1)) * len;
+        const pos: [number, number, number] = alongY
+          ? [(b.minX * FT) + r, 0, b.minY * FT + t]
+          : [b.minX * FT + t, 0, (b.minY * FT) + r];
+        return (
+          <mesh key={i} position={pos} rotation={[0, alongY ? 0 : Math.PI / 2, 0]} scale={[1, sy, 1]} castShadow>
+            <torusGeometry args={[r, 0.06, 6, 24, Math.PI]} />
+            <meshStandardMaterial color="#3e4a3d" metalness={0.4} roughness={0.6} />
+          </mesh>
+        );
+      })}
+    </group>
+  );
+}
+
+function FenceMesh({ pts, heightIn, kind, selected, onClick }: { pts: Pt[]; heightIn: number; kind: "wood" | "chainlink"; selected: boolean; onClick: (e: ThreeEvent<MouseEvent>) => void }) {
+  return (
+    <group onClick={onClick}>
+      {pts.slice(1).map((b, i) => {
+        const a = pts[i];
+        const L = dist(a, b) * FT;
+        const ang = Math.atan2(b.y - a.y, b.x - a.x);
+        return (
+          <mesh key={i} position={[((a.x + b.x) / 2) * FT, (heightIn * FT) / 2, ((a.y + b.y) / 2) * FT]} rotation={[0, -ang, 0]} castShadow={kind === "wood"} receiveShadow>
+            <boxGeometry args={[L, heightIn * FT, kind === "wood" ? 0.12 : 0.04]} />
+            <meshStandardMaterial color={selected ? SEL : kind === "wood" ? "#8b6b4a" : "#9aa5ad"} transparent={kind === "chainlink"} opacity={kind === "chainlink" ? 0.35 : 1} />
+          </mesh>
+        );
+      })}
+    </group>
+  );
+}
+
+function WalkMesh({ w, selected, onClick }: { w: Walkway; selected: boolean; onClick: (e: ThreeEvent<MouseEvent>) => void }) {
+  if (w.kind === "stepping_stones") {
+    const z = (w.stoneSizeIn || 16) * FT;
+    return (
+      <group onClick={onClick}>
+        {stones(w).map((s, i) => (
+          <mesh key={i} position={[s.p.x * FT, 0.06, s.p.y * FT]} rotation={[0, (-s.angle * Math.PI) / 180, 0]} receiveShadow>
+            <boxGeometry args={[z, 0.12, z]} />
+            <meshStandardMaterial color={selected ? SEL : "#a8a69e"} roughness={1} />
+          </mesh>
+        ))}
+      </group>
+    );
+  }
+  const pts = sample(w.centerline, false, 16);
+  const color = { concrete: "#d9d6cf", mat: "#3d3d3d", pavers: "#b98b6c", mulch: "#7a5b45", stepping_stones: "#aaa" }[w.kind];
+  const th = w.kind === "concrete" || w.kind === "pavers" ? 0.25 : 0.06;
+  return (
+    <group onClick={onClick}>
+      {pts.slice(1).map((b, i) => {
+        const a = pts[i];
+        const L = dist(a, b) * FT + 0.05;
+        return (
+          <mesh key={i} position={[((a.x + b.x) / 2) * FT, th / 2, ((a.y + b.y) / 2) * FT]} rotation={[0, -Math.atan2(b.y - a.y, b.x - a.x), 0]} receiveShadow>
+            <boxGeometry args={[L, th, w.widthIn * FT]} />
+            <meshStandardMaterial color={selected ? SEL : color} roughness={1} />
+          </mesh>
+        );
+      })}
+    </group>
+  );
+}
+
+function TreeMesh({ t, leaves, selected, onClick }: { t: Tree; leaves: boolean; selected: boolean; onClick: (e: ThreeEvent<MouseEvent>) => void }) {
+  const base = t.canopyHeight * 0.3;
+  const rv = (t.canopyHeight - base) / 2;
+  const R = t.canopyRadius * FT;
+  const trunkR = Math.max(0.35, R / 18);
+  const inLeaf = !t.deciduous || leaves;
+  return (
+    <group position={[t.trunk.x * FT, 0, t.trunk.y * FT]} onClick={onClick}>
+      <mesh position={[0, (base + rv) * FT / 2, 0]} castShadow>
+        <cylinderGeometry args={[trunkR * 0.6, trunkR, (base + rv) * FT, 10]} />
+        <meshStandardMaterial color={selected ? SEL : "#5d4537"} />
+      </mesh>
+      <mesh position={[0, (base + rv) * FT, 0]} scale={[R, rv * FT, R]} castShadow={inLeaf}>
+        <sphereGeometry args={[1, 24, 16]} />
+        <meshStandardMaterial color={selected ? SEL : inLeaf ? "#4d7a35" : "#8a7a6a"} transparent opacity={inLeaf ? 0.92 : 0.18} roughness={1} depthWrite={inLeaf} />
+      </mesh>
+    </group>
+  );
+}
+
+/** A text label drawn to a canvas texture; stays the same size on screen and is hidden behind buildings. */
+function TextSprite({ text, position }: { text: string; position: [number, number, number] }) {
+  const tex = useMemo(() => {
+    const scale = 2;
+    const c = document.createElement("canvas");
+    const ctx = c.getContext("2d")!;
+    const font = `600 ${11 * scale}px system-ui, sans-serif`;
+    ctx.font = font;
+    const w = Math.ceil(ctx.measureText(text).width) + 10 * scale, h = 17 * scale;
+    c.width = w; c.height = h;
+    ctx.font = font;
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.beginPath(); ctx.roundRect(0, 0, w, h, 4 * scale); ctx.fill();
+    ctx.fillStyle = "#2b2116"; ctx.textBaseline = "middle"; ctx.textAlign = "center";
+    ctx.fillText(text, w / 2, h / 2 + scale);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return { t, w: w / scale, h: h / scale };
+  }, [text]);
+  useEffect(() => () => tex.t.dispose(), [tex]);
+  // sizeAttenuation off: scale is a fraction of the viewport height
+  const k = 0.0016;
+  return (
+    <sprite position={position} scale={[tex.w * k, tex.h * k, 1]} renderOrder={2}>
+      <spriteMaterial map={tex.t} sizeAttenuation={false} transparent depthWrite={false} />
+    </sprite>
+  );
+}
+
+function Labels({ g, year, areaSun }: { g: Garden; year: number; areaSun: Map<string, AreaSun> | null }) {
+  const plants = plantMap(g);
+  const tallest = new Map<string, number>();
+  for (const p of season(g, year)?.placements ?? []) {
+    const h = plants.get(p.plantTypeId)?.heightIn ?? 0;
+    tallest.set(p.areaId, Math.max(tallest.get(p.areaId) ?? 0, h));
+  }
+  return (
+    <>
+      {g.areas.filter((a) => isActive(a, year)).map((a) => {
+        const c = areaMetrics(a).center;
+        const s = areaSun?.get(a.id);
+        return (
+          <TextSprite key={a.id} text={`${a.code}${s ? ` · ${s.avg.toFixed(1)} h` : ""}`} position={[c.x * FT, (bedTop(a) + (tallest.get(a.id) ?? 0)) * FT + 1.5, c.y * FT]} />
+        );
+      })}
+    </>
+  );
+}
+
+function Scene({ g, year, sel, setSel, sunPos, sunDate, areaSun, labels }: Props & { labels: boolean }) {
+  const W = g.lot.width * FT, H = g.lot.depth * FT;
+  const plants = plantMap(g);
+  const placements = season(g, year)?.placements ?? [];
+  const leaves = leafOn(sunDate);
+  const pick = (s: Selection) => (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); setSel(s); };
+  const isSel = (kind: Selection["kind"], id: string) => sel?.kind === kind && sel.id === id;
+  const areasById = new Map(g.areas.map((a) => [a.id, a]));
+
+  // light direction: real sun when the overlay is on, otherwise a mid-morning summer sun from the southeast
+  const sun = sunPos ?? { alt: (50 * Math.PI) / 180, az: (-50 * Math.PI) / 180, up: true };
+  const dir = new THREE.Vector3(-Math.sin(sun.az) * Math.cos(sun.alt), Math.sin(sun.alt), Math.cos(sun.az) * Math.cos(sun.alt));
+  const lightRef = useRef<THREE.DirectionalLight>(null);
+  const target = useMemo(() => new THREE.Object3D(), []);
+  useEffect(() => {
+    target.position.set(W / 2, 0, H / 2);
+    target.updateMatrixWorld();
+    if (lightRef.current) lightRef.current.target = target;
+  }, [target, W, H]);
+  const day = sun.up ? Math.min(1, Math.sin(sun.alt) * 2.2) : 0;
+  const lp = dir.clone().multiplyScalar(220).add(new THREE.Vector3(W / 2, 0, H / 2));
+
+  return (
+    <>
+      <color attach="background" args={[sun.up ? (sun.alt < 0.17 ? "#f0cfa8" : "#cfe6fb") : "#1c2640"]} />
+      <hemisphereLight args={["#e8f2ff", "#5a6b45", sun.up ? 0.55 : 0.15]} />
+      <ambientLight intensity={sun.up ? 0.25 : 0.1} />
+      <directionalLight ref={lightRef} position={[lp.x, lp.y, lp.z]} intensity={2.6 * day} castShadow
+        shadow-mapSize={[4096, 4096]} shadow-bias={-0.0004} shadow-normalBias={0.03}
+        shadow-camera-left={-110} shadow-camera-right={110} shadow-camera-top={110} shadow-camera-bottom={-110}
+        shadow-camera-near={10} shadow-camera-far={600} />
+
+      {/* ground */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[W / 2, -0.05, H / 2]} receiveShadow onClick={(e) => { e.stopPropagation(); setSel(null); }}>
+        <planeGeometry args={[W + 400, H + 400]} />
+        <meshStandardMaterial color="#c9d3bb" roughness={1} />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[W / 2, 0, H / 2]} receiveShadow>
+        <planeGeometry args={[W, H]} />
+        <meshStandardMaterial color="#8fb46a" roughness={1} />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[W + 6.25, 0.01, H / 2]} receiveShadow>
+        <planeGeometry args={[12.5, H + 12]} />
+        <meshStandardMaterial color="#8d8d8d" roughness={1} />
+      </mesh>
+
+      {g.structures.map((st) => (
+        <StructureMesh key={st.id} st={st} selected={isSel("structure", st.id)} onClick={pick({ kind: "structure", id: st.id })} />
+      ))}
+      {g.lot.fences.map((f) => (
+        <FenceMesh key={f.id} pts={f.points} heightIn={f.heightIn} kind={f.kind} selected={isSel("fence", f.id)} onClick={pick({ kind: "fence", id: f.id })} />
+      ))}
+      {g.paths.filter((w) => isActive(w, year)).map((w) => (
+        <WalkMesh key={w.id} w={w} selected={isSel("path", w.id)} onClick={pick({ kind: "path", id: w.id })} />
+      ))}
+      {g.areas.filter((a) => isActive(a, year)).map((a) => {
+        const s = areaSun?.get(a.id);
+        return (
+          <Prism key={a.id} pts={areaPolygon(a)} heightIn={bedTop(a)} cast={bedTop(a) > 6}
+            top={s ? heatColor(s.avg) : a.kind === "stock_tank" ? "#4b3826" : "#5b412c"}
+            side={a.kind === "stock_tank" ? "#a9b4bd" : EDGE[a.edging ?? "none"]}
+            selected={isSel("area", a.id)} onClick={pick({ kind: "area", id: a.id })} />
+        );
+      })}
+      {placements.map((p) => {
+        const pt = plants.get(p.plantTypeId);
+        if (!pt) return null;
+        const r = (pt.spreadIn / 2) * FT;
+        const hh = Math.max(0.3, (pt.heightIn / 2) * FT);
+        const base = bedTop(areasById.get(p.areaId)) * FT;
+        return (
+          <mesh key={p.id} position={[p.at.x * FT, base + hh, p.at.y * FT]} scale={[r, hh, r]} castShadow receiveShadow onClick={pick({ kind: "placement", id: p.id })}>
+            <sphereGeometry args={[1, 16, 12]} />
+            <meshStandardMaterial color={isSel("placement", p.id) ? SEL : pt.color ?? "#66bb6a"} roughness={0.8} />
+          </mesh>
+        );
+      })}
+      {g.trees.map((t) => (
+        <TreeMesh key={t.id} t={t} leaves={leaves} selected={isSel("tree", t.id)} onClick={pick({ kind: "tree", id: t.id })} />
+      ))}
+      {(g.water ?? []).map((w) => (
+        <Line key={w.id} points={w.points.map((p) => [p.x * FT, 0.15, p.y * FT] as [number, number, number])} color={isSel("water", w.id) ? SEL : "#00838f"} lineWidth={3} />
+      ))}
+      {labels && <Labels g={g} year={year} areaSun={areaSun} />}
+
+      <OrbitControls target={[W / 2, 0, H / 2]} maxPolarAngle={Math.PI / 2 - 0.03} minDistance={8} maxDistance={400} enableDamping />
+    </>
+  );
+}
+
+export default function View3D(props: Props) {
+  const { g, canvasRef, setSel } = props;
+  const [labels, setLabels] = useState(true);
+  const W = g.lot.width * FT, H = g.lot.depth * FT;
+  return (
+    <div className="view3d">
+      <Canvas shadows camera={{ position: [W * 0.85, 70, H + 75], fov: 45, near: 0.5, far: 3000 }}
+        gl={{ preserveDrawingBuffer: true, antialias: true }}
+        onCreated={({ gl }) => { canvasRef.current = gl.domElement; }}
+        onPointerMissed={() => setSel(null)}>
+        <Scene {...props} labels={labels} />
+      </Canvas>
+      <div className="view3d-hud">
+        <label className="check"><input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} /> Labels</label>
+        <span className="muted small">Drag to orbit · right-drag to pan · scroll to zoom · click to select</span>
+      </div>
+    </div>
+  );
+}

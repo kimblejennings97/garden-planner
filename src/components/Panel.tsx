@@ -1,0 +1,457 @@
+import { useState } from "react";
+import type { Area, Fence, Garden, PathNode, Placement, WaterLine, PlantType, Result, Selection, Structure, Tree, Walkway } from "../types";
+import type { GardenStore } from "../store";
+import {
+  areaMetrics, deleteSel, duplicateSel, isActive, newPlantType, pathLength, plantMap, resizeSel, rotateSel, season,
+  selNodes, selPoints, setSelNodes, stones, transformSel, type Warning,
+} from "../model";
+import { bbox, isSmooth, polylineLength, round1, smoothNode } from "../geometry";
+import { fmtLen, fmtSqFt } from "../format";
+import { Check, LengthField, NumField, Row, Select, TextField } from "./Fields";
+import { sunClass, sunHoursAt, type AreaSun, type dayShadows } from "../sun";
+
+interface Props {
+  store: GardenStore;
+  year: number;
+  sel: Selection | null;
+  setSel: (s: Selection | null) => void;
+  warnings: Warning[];
+  tab: Tab;
+  setTab: (t: Tab) => void;
+  areaSun: Map<string, AreaSun> | null;
+  sunDay: ReturnType<typeof dayShadows> | null;
+  sunDayLabel: string;
+}
+export type Tab = "details" | "plants" | "checks";
+
+export function Panel(props: Props) {
+  const { tab, setTab, warnings } = props;
+  const n = warnings.filter((w) => w.kind !== "overlap").length;
+  return (
+    <aside className="panel">
+      <nav className="tabs">
+        <button className={tab === "details" ? "on" : ""} onClick={() => setTab("details")}>Details</button>
+        <button className={tab === "plants" ? "on" : ""} onClick={() => setTab("plants")}>Plants</button>
+        <button className={tab === "checks" ? "on" : ""} onClick={() => setTab("checks")}>
+          Checks {n > 0 && <span className="badge">{n}</span>}
+        </button>
+      </nav>
+      <div className="panel-body">
+        {tab === "details" && <Details {...props} />}
+        {tab === "plants" && <PlantLibrary {...props} />}
+        {tab === "checks" && <Checks {...props} />}
+      </div>
+    </aside>
+  );
+}
+
+// ---------------------------------------------------------------- details
+function Details({ store, year, sel, setSel, warnings, areaSun, sunDay, sunDayLabel }: Props) {
+  const g = store.garden;
+  if (!sel) return <Overview g={g} year={year} />;
+  const find = <T extends { id: string }>(list: T[]) => list.find((x) => x.id === sel.id);
+  const edit = <T,>(pick: (g: Garden) => T | undefined, fn: (x: T) => void) =>
+    store.commit((gg) => { const x = pick(gg); if (x) fn(x); });
+
+  let body: React.ReactNode = null;
+  if (sel.kind === "area") {
+    const a = find(g.areas);
+    if (a) body = <AreaDetails a={a} g={g} year={year} setSel={setSel} sun={areaSun?.get(a.id)} sunDayLabel={sunDayLabel} edit={(fn) => edit((gg) => gg.areas.find((x) => x.id === a.id), fn)} />;
+  } else if (sel.kind === "path") {
+    const w = find(g.paths);
+    if (w) body = <PathDetails w={w} edit={(fn) => edit((gg) => gg.paths.find((x) => x.id === w.id), fn)} />;
+  } else if (sel.kind === "structure") {
+    const st = find(g.structures);
+    if (st) body = <StructureDetails st={st} edit={(fn) => edit((gg) => gg.structures.find((x) => x.id === st.id), fn)} />;
+  } else if (sel.kind === "tree") {
+    const t = find(g.trees);
+    if (t) body = <TreeDetails t={t} edit={(fn) => edit((gg) => gg.trees.find((x) => x.id === t.id), fn)} />;
+  } else if (sel.kind === "fence") {
+    const f = find(g.lot.fences);
+    if (f) body = <FenceDetails f={f} edit={(fn) => edit((gg) => gg.lot.fences.find((x) => x.id === f.id), fn)} />;
+  } else if (sel.kind === "water") {
+    const w = g.water?.find((x) => x.id === sel.id);
+    if (w) body = <WaterDetails w={w} edit={(fn) => edit((gg) => gg.water?.find((x) => x.id === w.id), fn)} />;
+  } else if (sel.kind === "placement") {
+    const p = season(g, year)?.placements.find((x) => x.id === sel.id);
+    if (p) body = <PlacementDetails p={p} g={g} sunHours={sunDay ? sunHoursAt(p.at, sunDay) : undefined} sunDayLabel={sunDayLabel} warnings={warnings.filter((w) => w.placementId === p.id || w.otherId === p.id)}
+      edit={(fn) => edit((gg) => season(gg, year)?.placements.find((x) => x.id === p.id), fn)} />;
+  } else if (sel.kind === "plant") {
+    const pt = find(g.plants);
+    if (pt) body = <PlantDetails pt={pt} g={g} edit={(fn) => edit((gg) => gg.plants.find((x) => x.id === pt.id), fn)} />;
+  }
+  if (!body) return <Overview g={g} year={year} />;
+
+  const canShape = sel.kind !== "plant" && sel.kind !== "placement" && sel.kind !== "tree";
+  const pts = canShape ? selPoints(g, sel, year) : [];
+  const b = pts.length ? bbox(pts) : null;
+
+  return (
+    <div className="details">
+      {body}
+      {canShape && b && (
+        <section>
+          <h4>Size &amp; position</h4>
+          <Row label="Width (E–W)"><LengthField value={b.w} min={1} onCommit={(w) => store.commit((gg) => resizeSel(gg, sel, year, w, b.h))} /></Row>
+          <Row label="Depth (N–S)"><LengthField value={b.h} min={1} onCommit={(h) => store.commit((gg) => resizeSel(gg, sel, year, b.w, h))} /></Row>
+          <Row label="West edge at"><LengthField value={b.minX} min={-9999} onCommit={(x) => store.commit((gg) => moveBy(gg, sel, year, x - b.minX, 0))} /></Row>
+          <Row label="North edge at"><LengthField value={b.minY} min={-9999} onCommit={(y) => store.commit((gg) => moveBy(gg, sel, year, 0, y - b.minY))} /></Row>
+          <div className="btns">
+            <button onClick={() => store.commit((gg) => rotateSel(gg, sel, year, -15))}>⟲ 15°</button>
+            <button onClick={() => store.commit((gg) => rotateSel(gg, sel, year, 15))}>⟳ 15°</button>
+            <button onClick={() => store.commit((gg) => rotateSel(gg, sel, year, 90))}>⟳ 90°</button>
+          </div>
+        </section>
+      )}
+      <NodeTools store={store} sel={sel} setSel={setSel} />
+      <div className="btns">
+        <button onClick={() => { let ns: Selection | null = null; store.commit((gg) => { ns = duplicateSel(gg, sel, year); }); if (ns) setSel(ns); }}>Duplicate</button>
+        <button className="danger" onClick={() => {
+          let ok = true;
+          store.commit((gg) => { ok = deleteSel(gg, sel, year) !== false; });
+          if (ok) setSel(null); else alert("This plant is used in a season. Remove its placements first.");
+        }}>Delete</button>
+      </div>
+    </div>
+  );
+}
+
+const moveBy = (g: Garden, sel: Selection, year: number, dx: number, dy: number) =>
+  transformSel(g, sel, year, (p) => ({ x: p.x + dx, y: p.y + dy }));
+
+function NodeTools({ store, sel, setSel }: { store: GardenStore; sel: Selection; setSel: (s: Selection | null) => void }) {
+  const info = selNodes(store.garden, sel);
+  if (!info) return null;
+  const i = sel.node;
+  const node = i != null ? info.nodes[i] : undefined;
+  const setNodes = (fn: (nodes: PathNode[]) => PathNode[]) =>
+    store.commit((gg) => { const cur = selNodes(gg, sel); if (cur) setSelNodes(gg, sel, fn(cur.nodes.map((n) => ({ ...n })))); });
+  const minNodes = info.closed ? 3 : 2;
+  return (
+    <section>
+      <h4>Shape ({info.nodes.length} points)</h4>
+      <p className="hint">
+        Drag points to reshape. Double-click the outline to add a point.
+        {info.curves && " Double-click a point to switch corner ↔ curve. Drag the round handles to bend; hold Alt to break symmetry."}
+      </p>
+      {info.curves && (
+        <div className="btns">
+          <button onClick={() => setNodes((ns) => ns.map((_, k) => smoothNode(ns, k, info.closed)))}>Make it all curvy</button>
+          <button onClick={() => setNodes((ns) => ns.map((n) => ({ p: n.p })))}>All corners</button>
+        </div>
+      )}
+      {node && i != null && (
+        <>
+          <Row label={`Point ${i + 1} x`}><LengthField value={node.p.x} min={-9999} onCommit={(x) => setNodes((ns) => { ns[i] = shiftNode(ns[i], x - ns[i].p.x, 0); return ns; })} /></Row>
+          <Row label={`Point ${i + 1} y`}><LengthField value={node.p.y} min={-9999} onCommit={(y) => setNodes((ns) => { ns[i] = shiftNode(ns[i], 0, y - ns[i].p.y); return ns; })} /></Row>
+          <div className="btns">
+            {info.curves && (
+              <button onClick={() => setNodes((ns) => { ns[i] = isSmooth(ns[i]) ? { p: ns[i].p } : smoothNode(ns, i, info.closed); return ns; })}>
+                {isSmooth(node) ? "Make corner" : "Make curve"}
+              </button>
+            )}
+            <button disabled={info.nodes.length <= minNodes} onClick={() => { setNodes((ns) => ns.filter((_, k) => k !== i)); setSel({ ...sel, node: undefined }); }}>
+              Delete point
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+const shiftNode = (n: { p: { x: number; y: number }; in?: { x: number; y: number }; out?: { x: number; y: number } }, dx: number, dy: number) => {
+  const f = (p: { x: number; y: number }) => round1({ x: p.x + dx, y: p.y + dy });
+  return { p: f(n.p), ...(n.in ? { in: f(n.in) } : {}), ...(n.out ? { out: f(n.out) } : {}) };
+};
+
+const AREA_KINDS = ["raised", "in_ground", "container", "stock_tank", "pots"] as const;
+const EDGINGS = ["none", "wood", "concrete", "brick", "stone", "metal"] as const;
+
+function ActiveYears({ x, edit }: { x: { activeFrom?: number; activeTo?: number }; edit: (fn: (x: { activeFrom?: number; activeTo?: number }) => void) => void }) {
+  return (
+    <>
+      <Row label="Exists from year"><NumField value={x.activeFrom} onCommit={(v) => edit((o) => { o.activeFrom = v; })} /></Row>
+      <Row label="…until year"><NumField value={x.activeTo} onCommit={(v) => edit((o) => { o.activeTo = v; })} /></Row>
+    </>
+  );
+}
+
+function AreaDetails({ a, g, year, edit, setSel, sun, sunDayLabel }: { a: Area; g: Garden; year: number; edit: (fn: (a: Area) => void) => void; setSel: (s: Selection) => void; sun?: AreaSun; sunDayLabel: string }) {
+  const m = areaMetrics(a);
+  const plants = plantMap(g);
+  const here = season(g, year)?.placements.filter((p) => p.areaId === a.id) ?? [];
+  return (
+    <section>
+      <h3>Bed {a.code}{a.estimated && <span className="tag">estimated</span>}</h3>
+      <div className="stats">
+        <div><b>{fmtSqFt(m.sqIn)}</b><span>area</span></div>
+        <div><b>{fmtLen(m.perimeter)}</b><span>edging (perimeter)</span></div>
+        <div><b>{fmtLen(m.w)} × {fmtLen(m.h)}</b><span>bounding box</span></div>
+        {sun && <div><b>{sun.avg.toFixed(1)} h</b><span>sun on {sunDayLabel.slice(5)} ({sunClass(sun.avg)}){sun.max - sun.min > 1 ? `, ${sun.min.toFixed(1)}–${sun.max.toFixed(1)} h across the bed` : ""}</span></div>}
+      </div>
+      <Row label="Code"><TextField value={a.code} onCommit={(v) => edit((x) => { x.code = v; })} /></Row>
+      <Row label="Name"><TextField value={a.name} onCommit={(v) => edit((x) => { x.name = v; })} /></Row>
+      <Row label="Kind"><Select value={a.kind} options={AREA_KINDS} onChange={(v) => edit((x) => { x.kind = v; })} /></Row>
+      <Row label="Edging"><Select value={a.edging ?? "none"} options={EDGINGS} onChange={(v) => edit((x) => { x.edging = v; })} /></Row>
+      {(a.kind === "raised" || a.kind === "stock_tank" || a.kind === "container") && (
+        <Row label="Raised height"><LengthField value={a.raisedHeightIn ?? 0} onCommit={(v) => edit((x) => { x.raisedHeightIn = v; })} /></Row>
+      )}
+      <Row label="Sun (est.)"><TextField value={a.sunEst ?? ""} onCommit={(v) => edit((x) => { x.sunEst = v || undefined; })} /></Row>
+      <Row label="Location"><TextField value={a.location ?? ""} multiline onCommit={(v) => edit((x) => { x.location = v || undefined; })} /></Row>
+      <Row label="Notes"><TextField value={a.notes ?? ""} multiline onCommit={(v) => edit((x) => { x.notes = v || undefined; })} /></Row>
+      <Check label="Size is an estimate (still to measure)" value={!!a.estimated} onChange={(v) => edit((x) => { x.estimated = v || undefined; })} />
+      <ActiveYears x={a} edit={edit as never} />
+      <h4>{year} plantings ({here.length})</h4>
+      <ul className="plist">
+        {here.map((p) => {
+          const pt = plants.get(p.plantTypeId);
+          return (
+            <li key={p.id} onClick={() => setSel({ kind: "placement", id: p.id })}>
+              <i style={{ background: pt?.color }} />{pt?.name ?? "?"}{p.count && p.count > 1 ? ` ×${p.count}` : ""}
+              {p.result && <span className={"res " + p.result}>{p.result}</span>}
+            </li>
+          );
+        })}
+        {!here.length && <li className="muted">Nothing yet. Drag plants in from the Plants tab.</li>}
+      </ul>
+    </section>
+  );
+}
+
+const WALK_KINDS = ["stepping_stones", "mat", "pavers", "mulch", "concrete"] as const;
+function PathDetails({ w, edit }: { w: Walkway; edit: (fn: (w: Walkway) => void) => void }) {
+  const n = stones(w).length;
+  return (
+    <section>
+      <h3>{w.name || "Path"}{w.estimated && <span className="tag">estimated</span>}</h3>
+      <div className="stats">
+        <div><b>{fmtLen(pathLength(w))}</b><span>length</span></div>
+        {w.kind === "stepping_stones" && <div><b>{n}</b><span>stones</span></div>}
+      </div>
+      <Row label="Name"><TextField value={w.name ?? ""} onCommit={(v) => edit((x) => { x.name = v || undefined; })} /></Row>
+      <Row label="Kind"><Select value={w.kind} options={WALK_KINDS} onChange={(v) => edit((x) => { x.kind = v; })} /></Row>
+      <Row label="Width"><LengthField value={w.widthIn} min={1} onCommit={(v) => edit((x) => { x.widthIn = v; })} /></Row>
+      {w.kind === "stepping_stones" && (
+        <>
+          <Row label="Stone size"><LengthField value={w.stoneSizeIn ?? 16} min={2} onCommit={(v) => edit((x) => { x.stoneSizeIn = v; })} /></Row>
+          <Row label="Spacing (center to center)"><LengthField value={w.spacingIn ?? 24} min={4} onCommit={(v) => edit((x) => { x.spacingIn = v; })} /></Row>
+        </>
+      )}
+      <Check label="Position is an estimate" value={!!w.estimated} onChange={(v) => edit((x) => { x.estimated = v || undefined; })} />
+      <ActiveYears x={w} edit={edit as never} />
+    </section>
+  );
+}
+
+const STRUCT_KINDS = ["house", "garage", "patio", "porch", "driveway", "ac_unit", "rain_barrel", "trellis_arch", "birdbath", "step", "spigot", "other"] as const;
+function StructureDetails({ st, edit }: { st: Structure; edit: (fn: (s: Structure) => void) => void }) {
+  return (
+    <section>
+      <h3>{st.label || st.kind}{st.estimated && <span className="tag">estimated</span>}</h3>
+      <Row label="Label"><TextField value={st.label ?? ""} onCommit={(v) => edit((x) => { x.label = v || undefined; })} /></Row>
+      <Row label="Kind"><Select value={st.kind} options={STRUCT_KINDS} onChange={(v) => edit((x) => { x.kind = v; })} /></Row>
+      <Row label="Height"><LengthField value={st.heightIn} onCommit={(v) => edit((x) => { x.heightIn = v; })} /></Row>
+      <Check label="Size/position is an estimate" value={!!st.estimated} onChange={(v) => edit((x) => { x.estimated = v || undefined; })} />
+    </section>
+  );
+}
+
+function TreeDetails({ t, edit }: { t: Tree; edit: (fn: (t: Tree) => void) => void }) {
+  return (
+    <section>
+      <h3>{t.name}{t.estimated && <span className="tag">estimated</span>}</h3>
+      <Row label="Name"><TextField value={t.name} onCommit={(v) => edit((x) => { x.name = v; })} /></Row>
+      <Row label="Trunk x (from west)"><LengthField value={t.trunk.x} onCommit={(v) => edit((x) => { x.trunk.x = v; })} /></Row>
+      <Row label="Trunk y (from north)"><LengthField value={t.trunk.y} onCommit={(v) => edit((x) => { x.trunk.y = v; })} /></Row>
+      <Row label="Canopy spread (diameter)"><LengthField value={t.canopyRadius * 2} min={1} onCommit={(v) => edit((x) => { x.canopyRadius = v / 2; })} /></Row>
+      <Row label="Height"><LengthField value={t.canopyHeight} onCommit={(v) => edit((x) => { x.canopyHeight = v; })} /></Row>
+      <Check label="Deciduous" value={t.deciduous} onChange={(v) => edit((x) => { x.deciduous = v; })} />
+      <Check label="Position/size is an estimate" value={!!t.estimated} onChange={(v) => edit((x) => { x.estimated = v || undefined; })} />
+    </section>
+  );
+}
+
+function FenceDetails({ f, edit }: { f: Fence; edit: (fn: (f: Fence) => void) => void }) {
+  return (
+    <section>
+      <h3>{f.label || "Fence"}</h3>
+      <div className="stats"><div><b>{fmtLen(polylineLength(f.points))}</b><span>length</span></div></div>
+      <Row label="Label"><TextField value={f.label ?? ""} onCommit={(v) => edit((x) => { x.label = v || undefined; })} /></Row>
+      <Row label="Kind"><Select value={f.kind} options={["wood", "chainlink"] as const} onChange={(v) => edit((x) => { x.kind = v; })} /></Row>
+      <Row label="Height"><LengthField value={f.heightIn} onCommit={(v) => edit((x) => { x.heightIn = v; })} /></Row>
+    </section>
+  );
+}
+
+const WATER_KINDS = [["hose", "Garden hose"], ["soaker", "Soaker hose"], ["drip", "Drip line"], ["pipe", "Buried pipe"]] as const;
+function WaterDetails({ w, edit }: { w: WaterLine; edit: (fn: (w: WaterLine) => void) => void }) {
+  const l = polylineLength(w.points);
+  return (
+    <section>
+      <h3>{w.label || "Water line"}{w.estimated && <span className="tag">estimated</span>}</h3>
+      <div className="stats">
+        <div><b>{fmtLen(l)}</b><span>length</span></div>
+        <div><b>{Math.ceil(l / 12 / 25) * 25} ft</b><span>hose to buy (25 ft steps)</span></div>
+      </div>
+      <Row label="Label"><TextField value={w.label ?? ""} onCommit={(v) => edit((x) => { x.label = v || undefined; })} /></Row>
+      <Row label="Kind"><Select value={w.kind} options={WATER_KINDS as unknown as [WaterLine["kind"], string][]} onChange={(v) => edit((x) => { x.kind = v; })} /></Row>
+      <Check label="Route is an estimate" value={!!w.estimated} onChange={(v) => edit((x) => { x.estimated = v || undefined; })} />
+    </section>
+  );
+}
+
+const RESULTS: Result[] = ["great", "good", "so-so", "poor"];
+function PlacementDetails({ p, g, edit, warnings, sunHours, sunDayLabel }: { p: Placement; g: Garden; edit: (fn: (p: Placement) => void) => void; warnings: Warning[]; sunHours?: number; sunDayLabel: string }) {
+  const pt = g.plants.find((x) => x.id === p.plantTypeId);
+  const area = g.areas.find((a) => a.id === p.areaId);
+  const options = [...g.plants].sort((a, b) => a.name.localeCompare(b.name)).map((x) => [x.id, x.name] as [string, string]);
+  return (
+    <section>
+      <h3><i className="dot" style={{ background: pt?.color }} />{pt?.name ?? "Plant"}</h3>
+      <p className="muted">{pt?.family} · spread {fmtLen(pt?.spreadIn ?? 0)} · {area ? `in ${area.code} ${area.name}` : "outside any bed"}</p>
+      {warnings.map((w, i) => <p key={i} className={"warn " + (w.kind === "overlap" ? "soft" : w.severe ? "hard" : "")}>{w.message}</p>)}
+      {sunHours != null && pt && (() => {
+        const need = pt.sun === "full" ? 6 : pt.sun === "part" ? 3 : 0;
+        const short = sunHours < need;
+        return <p className={short ? "warn" : "ok"}>Sun here on {sunDayLabel.slice(5)}: <b>{sunHours.toFixed(1)} h</b> ({sunClass(sunHours)}). {pt.name} wants {pt.sun === "full" ? "full sun (6+ h)" : pt.sun === "part" ? "part sun (3–6 h)" : "shade"}.</p>;
+      })()}
+      <Row label="Plant"><Select value={p.plantTypeId} options={options} onChange={(v) => edit((x) => { x.plantTypeId = v; })} /></Row>
+      <Row label="Count"><NumField value={p.count} onCommit={(v) => edit((x) => { x.count = v && v > 1 ? v : undefined; })} /></Row>
+      <Row label="Result"><Select value={p.result} options={RESULTS} onChange={(v) => edit((x) => { x.result = v; })} /></Row>
+      <Row label="Notes"><TextField value={p.notes ?? ""} multiline onCommit={(v) => edit((x) => { x.notes = v || undefined; })} /></Row>
+      <Row label="x (from west)"><LengthField value={p.at.x} onCommit={(v) => edit((x) => { x.at.x = v; })} /></Row>
+      <Row label="y (from north)"><LengthField value={p.at.y} onCommit={(v) => edit((x) => { x.at.y = v; })} /></Row>
+    </section>
+  );
+}
+
+function PlantDetails({ pt, g, edit }: { pt: PlantType; g: Garden; edit: (fn: (p: PlantType) => void) => void }) {
+  const uses = g.seasons.map((s) => [s.year, s.placements.filter((p) => p.plantTypeId === pt.id).length] as const).filter(([, n]) => n);
+  return (
+    <section>
+      <h3><i className="dot" style={{ background: pt.color }} />{pt.name}</h3>
+      <p className="muted">{uses.length ? uses.map(([y, n]) => `${y}: ${n} placed`).join(" · ") : "Not placed yet"}</p>
+      <Row label="Name"><TextField value={pt.name} onCommit={(v) => edit((x) => { x.name = v; })} /></Row>
+      <Row label="Family"><TextField value={pt.family} onCommit={(v) => edit((x) => { x.family = v; })} /></Row>
+      <Row label="Spread"><LengthField value={pt.spreadIn} min={1} onCommit={(v) => edit((x) => { x.spreadIn = v; })} /></Row>
+      <Row label="Height"><LengthField value={pt.heightIn} onCommit={(v) => edit((x) => { x.heightIn = v; })} /></Row>
+      <Row label="Sun"><Select value={pt.sun} options={["full", "part", "shade"] as const} onChange={(v) => edit((x) => { x.sun = v; })} /></Row>
+      <Row label="Color"><input type="color" value={pt.color ?? "#66bb6a"} onChange={(e) => edit((x) => { x.color = e.target.value; })} /></Row>
+      <Check label="Perennial (comes back)" value={pt.perennial} onChange={(v) => edit((x) => { x.perennial = v; })} />
+      <Check label="Climber" value={pt.climber} onChange={(v) => edit((x) => { x.climber = v; })} />
+    </section>
+  );
+}
+
+function Overview({ g, year }: { g: Garden; year: number }) {
+  const areas = g.areas.filter((a) => isActive(a, year));
+  const total = areas.reduce((s, a) => s + areaMetrics(a).sqIn, 0);
+  const est = areas.filter((a) => a.estimated).length;
+  const n = season(g, year)?.placements.length ?? 0;
+  return (
+    <div className="overview">
+      <h3>{g.name} · {year}</h3>
+      <div className="stats">
+        <div><b>{areas.length}</b><span>beds</span></div>
+        <div><b>{fmtSqFt(total)}</b><span>planted area</span></div>
+        <div><b>{n}</b><span>plantings</span></div>
+      </div>
+      {est > 0 && <p className="muted">{est} beds are dashed: their size or position is still an estimate. Click one to fix its size.</p>}
+      <h4>Getting around</h4>
+      <ul className="help">
+        <li>Drag empty space to pan; scroll or pinch to zoom.</li>
+        <li>Click a bed, structure, tree, fence or plant to select it; drag to move.</li>
+        <li>Selected beds and paths show their points: drag points and round handles to make curves.</li>
+        <li>Drag plants from the <b>Plants</b> tab onto a bed.</li>
+        <li>Keys: Delete, Ctrl+D duplicate, Ctrl+Z / Ctrl+Y, Esc.</li>
+      </ul>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- plants
+function PlantLibrary({ store, year, sel, setSel, setTab }: Props) {
+  const g = store.garden;
+  const [q, setQ] = useState("");
+  const list = [...g.plants]
+    .filter((p) => !q || (p.name + " " + p.family).toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const selArea = sel?.kind === "area" ? g.areas.find((a) => a.id === sel.id) : undefined;
+  const addTo = (pt: PlantType) => {
+    if (!selArea) return;
+    const c = areaMetrics(selArea).center;
+    const id = "p" + Math.random().toString(36).slice(2, 9);
+    const n = season(g, year)?.placements.filter((p) => p.areaId === selArea.id).length ?? 0;
+    store.commit((gg) => {
+      const sn = season(gg, year) ?? (gg.seasons.push({ year, placements: [] }), season(gg, year)!);
+      sn.placements.push({ id, plantTypeId: pt.id, areaId: selArea.id, at: round1({ x: c.x + (n % 3) * 6, y: c.y + (n % 3) * 6 }) });
+    });
+  };
+  return (
+    <div>
+      <input className="search" placeholder="Search plants or families…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <p className="hint">{selArea ? <>Tap <b>+</b> to add to <b>{selArea.code} {selArea.name}</b>, or drag onto the map.</> : "Drag a plant onto the map. (Select a bed first to get + buttons, handy on a phone.)"}</p>
+      <ul className="library">
+        {list.map((p) => (
+          <li key={p.id} draggable onDragStart={(e) => { e.dataTransfer.setData("text/plant", p.id); e.dataTransfer.effectAllowed = "copy"; }}>
+            <i style={{ background: p.color, width: Math.min(28, 8 + p.spreadIn / 3), height: Math.min(28, 8 + p.spreadIn / 3) }} />
+            <div className="lname" onClick={() => { setSel({ kind: "plant", id: p.id }); setTab("details"); }}>
+              <b>{p.name}</b>
+              <span>{p.family} · {fmtLen(p.spreadIn)}{p.perennial ? " · perennial" : ""}{p.climber ? " · climber" : ""}</span>
+            </div>
+            {selArea && <button onClick={() => addTo(p)} title={`Add to ${selArea.code}`}>+</button>}
+          </li>
+        ))}
+      </ul>
+      <div className="btns">
+        <button onClick={() => { const p = newPlantType(); store.commit((gg) => { gg.plants.push(p); }); setSel({ kind: "plant", id: p.id }); setTab("details"); }}>New plant type</button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- checks
+function Checks({ store, year, warnings, setSel }: Props) {
+  const g = store.garden;
+  const rot = warnings.filter((w) => w.kind !== "overlap").sort((a, b) => Number(b.severe) - Number(a.severe));
+  const ov = warnings.filter((w) => w.kind === "overlap");
+  const hasPrev = !!season(g, year - 1);
+  const go = (w: Warning) => setSel({ kind: "placement", id: w.placementId });
+  return (
+    <div>
+      <h4>Crop rotation vs {year - 1}</h4>
+      {!hasPrev && <p className="muted">No {year - 1} season to compare against.</p>}
+      {hasPrev && !rot.length && <p className="ok">No annual is back in soil its family used last year. 👍</p>}
+      <ul className="warnlist">
+        {rot.map((w, i) => (
+          <li key={i} className={w.severe ? "hard" : ""} onClick={() => go(w)}>
+            {w.kind === "rotation" ? "Same spot: " : "Same bed: "}{w.message}
+          </li>
+        ))}
+      </ul>
+      <p className="hint">Red = same family in the same spot, or a nightshade / squash-family crop back in last year's bed. Perennials are skipped.</p>
+      <h4>Spacing ({ov.length})</h4>
+      {!ov.length && <p className="ok">No crowded plants.</p>}
+      <ul className="warnlist">
+        {ov.map((w, i) => <li key={i} className="soft" onClick={() => go(w)}>{w.message}</li>)}
+      </ul>
+      <TomatoHistory g={g} year={year} />
+    </div>
+  );
+}
+
+function TomatoHistory({ g, year }: { g: Garden; year: number }) {
+  const plants = plantMap(g);
+  const fams = ["Solanaceae", "Cucurbitaceae"];
+  const prev = season(g, year - 1);
+  if (!prev) return null;
+  return (
+    <>
+      <h4>Where these families grew in {year - 1}</h4>
+      {fams.map((f) => {
+        const codes = new Set(prev.placements.filter((p) => plants.get(p.plantTypeId)?.family === f).map((p) => g.areas.find((a) => a.id === p.areaId)?.code ?? "?"));
+        return <p key={f} className="muted"><b>{f}:</b> {codes.size ? [...codes].join(", ") : "none"}</p>;
+      })}
+    </>
+  );
+}

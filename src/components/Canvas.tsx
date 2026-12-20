@@ -1,0 +1,493 @@
+import { useEffect, useRef, type PointerEvent as RPE, type RefObject } from "react";
+import type { Area, Garden, PathNode, Pt, Selection, Structure, Walkway, WaterLine } from "../types";
+import type { GardenStore } from "../store";
+import {
+  add, centroid, dist, insertNode, isSmooth, len, mul, nearestOnPath, nodesToD, norm, round1,
+  smoothNode, snapPt, sub,
+} from "../geometry";
+import {
+  areaAt, areaMetrics, clone, isActive, plantMap, season, selNodes, setSelNodes, stones, transformSel, uid,
+  type Warning,
+} from "../model";
+import { fmtLen } from "../format";
+import { heatColor, towardSun, type AreaSun, type Shade, type SunPos } from "../sun";
+
+export interface View { tx: number; ty: number; s: number } // screen = world * s + t
+
+type Drag =
+  | { type: "pan"; sx: number; sy: number; tx: number; ty: number; moved: boolean }
+  | { type: "move"; sel: Selection; start: Pt; base: Garden; moved: boolean; sx: number; sy: number }
+  | { type: "node"; sel: Selection; index: number; part: "p" | "in" | "out"; start: Pt; base: Garden; moved: boolean; sx: number; sy: number }
+  | { type: "pinch"; d0: number; mid0: Pt; view: View };
+
+interface Props {
+  store: GardenStore;
+  year: number;
+  sel: Selection | null;
+  setSel: (s: Selection | null) => void;
+  snap: number; // 0 = off
+  warnings: Warning[];
+  view: View;
+  setView: (v: View) => void;
+  svgRef: RefObject<SVGSVGElement | null>;
+  shades: Shade[];
+  sunPos: SunPos | null; // null = sun overlay off
+  areaSun: Map<string, AreaSun> | null;
+}
+
+const AREA_FILL: Record<Area["kind"], string> = {
+  raised: "#b88a5a", in_ground: "#a47851", container: "#a07a55", stock_tank: "#9aa7b0", pots: "#c9825a",
+};
+const EDGE_STROKE: Record<string, string> = {
+  wood: "#7a5230", concrete: "#9e9e9e", brick: "#a5452f", stone: "#7d7d73", metal: "#607d8b", none: "#6b4a2f",
+};
+const STRUCT_FILL: Record<Structure["kind"], string> = {
+  house: "#efe5d2", garage: "#e4d9c4", driveway: "#d6d4cf", patio: "#d3c6b3", porch: "#c4876a", ac_unit: "#b0bec5",
+  rain_barrel: "#4f7392", trellis_arch: "none", birdbath: "#b3d4ea", step: "#c9c6bd", spigot: "#0277bd", other: "#bdbdbd",
+};
+const WALK_FILL: Record<Walkway["kind"], string> = {
+  concrete: "#dcd9d2", mat: "#4e4e4e", pavers: "#c49a7a", mulch: "#8d6e63", stepping_stones: "rgba(255,255,255,0.18)",
+};
+const SEL = "#1e88e5";
+const WATER_STYLE: Record<WaterLine["kind"], { color: string; w: number; dash?: number[] }> = {
+  hose: { color: "#00838f", w: 3 },
+  soaker: { color: "#26a69a", w: 3, dash: [6, 3] },
+  drip: { color: "#4dd0e1", w: 2, dash: [2, 3] },
+  pipe: { color: "#37474f", w: 3.5 },
+};
+
+export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView, svgRef, shades, sunPos, areaSun }: Props) {
+  const g = store.garden;
+  const drag = useRef<Drag | null>(null);
+  const pointers = useRef(new Map<number, Pt>());
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const s = view.s;
+  const px = 1 / s; // world units per screen pixel
+
+  const toWorld = (cx: number, cy: number): Pt => {
+    const r = svgRef.current!.getBoundingClientRect();
+    const v = viewRef.current;
+    return { x: (cx - r.left - v.tx) / v.s, y: (cy - r.top - v.ty) / v.s };
+  };
+
+  // wheel zoom (non-passive so we can preventDefault)
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const v = viewRef.current;
+      const r = el.getBoundingClientRect();
+      const mx = e.clientX - r.left, my = e.clientY - r.top;
+      const k = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015));
+      const ns = Math.min(20, Math.max(0.05, v.s * k));
+      const wx = (mx - v.tx) / v.s, wy = (my - v.ty) / v.s;
+      setView({ s: ns, tx: mx - wx * ns, ty: my - wy * ns });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [svgRef, setView]);
+
+  // ---------- pointer handling ----------
+  const onDownCapture = (e: RPE) => {
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    svgRef.current?.setPointerCapture(e.pointerId);
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      drag.current = { type: "pinch", d0: dist(a, b), mid0: mul(add(a, b), 0.5), view: viewRef.current };
+    }
+  };
+  const multi = () => pointers.current.size > 1;
+
+  const startMove = (e: RPE, target: Selection) => {
+    e.stopPropagation();
+    if (multi()) return;
+    setSel(target);
+    drag.current = { type: "move", sel: target, start: toWorld(e.clientX, e.clientY), base: store.ref.current, moved: false, sx: e.clientX, sy: e.clientY };
+  };
+  const startNode = (e: RPE, index: number, part: "p" | "in" | "out") => {
+    e.stopPropagation();
+    if (multi() || !sel) return;
+    setSel({ ...sel, node: index });
+    drag.current = { type: "node", sel: { ...sel, node: index }, index, part, start: toWorld(e.clientX, e.clientY), base: store.ref.current, moved: false, sx: e.clientX, sy: e.clientY };
+  };
+  const onBgDown = (e: RPE) => {
+    if (multi()) return;
+    drag.current = { type: "pan", sx: e.clientX, sy: e.clientY, tx: view.tx, ty: view.ty, moved: false };
+  };
+
+  const onMove = (e: RPE) => {
+    if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const d = drag.current;
+    if (!d) return;
+    if (d.type === "pinch") {
+      const pts = [...pointers.current.values()];
+      if (pts.length < 2) return;
+      const r = svgRef.current!.getBoundingClientRect();
+      const mid = mul(add(pts[0], pts[1]), 0.5);
+      const ns = Math.min(20, Math.max(0.05, d.view.s * (dist(pts[0], pts[1]) / d.d0)));
+      const w0 = { x: (d.mid0.x - r.left - d.view.tx) / d.view.s, y: (d.mid0.y - r.top - d.view.ty) / d.view.s };
+      setView({ s: ns, tx: mid.x - r.left - w0.x * ns, ty: mid.y - r.top - w0.y * ns });
+      return;
+    }
+    if (d.type === "pan") {
+      if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 3) d.moved = true;
+      setView({ s: viewRef.current.s, tx: d.tx + e.clientX - d.sx, ty: d.ty + e.clientY - d.sy });
+      return;
+    }
+    if (!d.moved) {
+      if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 3) return;
+      d.moved = true;
+      store.checkpoint();
+    }
+    const w = toWorld(e.clientX, e.clientY);
+    const next = clone(d.base);
+    if (d.type === "move") {
+      let delta = sub(w, d.start);
+      if (snap) delta = snapPt(delta, snap);
+      transformSel(next, d.sel, year, (p) => add(p, delta));
+    } else {
+      const info = selNodes(next, d.sel);
+      if (!info) return;
+      const nodes = info.nodes.map((n) => ({ ...n }));
+      const n = nodes[d.index];
+      if (d.part === "p") {
+        let np = add(n.p, sub(w, d.start));
+        if (snap) np = snapPt(np, snap);
+        const delta = sub(np, n.p);
+        nodes[d.index] = { p: round1(np), ...(n.in ? { in: round1(add(n.in, delta)) } : {}), ...(n.out ? { out: round1(add(n.out, delta)) } : {}) };
+      } else {
+        const h = round1(w);
+        const other = d.part === "in" ? "out" : "in";
+        const upd: PathNode = { ...n, [d.part]: h };
+        const o = n[other];
+        if (o && !e.altKey) {
+          const dir = norm(sub(n.p, h));
+          if (len(dir) > 0) upd[other] = round1(add(n.p, mul(dir, dist(n.p, o))));
+        }
+        nodes[d.index] = upd;
+      }
+      setSelNodes(next, d.sel, nodes);
+    }
+    store.setLive(next);
+  };
+
+  const onUp = (e: RPE) => {
+    pointers.current.delete(e.pointerId);
+    const d = drag.current;
+    if (d?.type === "pan" && !d.moved) setSel(null);
+    if (d?.type === "pinch") { drag.current = null; return; }
+    if (pointers.current.size === 0) drag.current = null;
+  };
+
+  const onDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    const plantTypeId = e.dataTransfer.getData("text/plant");
+    if (!plantTypeId) return;
+    const at = round1(toWorld(e.clientX, e.clientY));
+    const id = uid("p");
+    store.commit((gg) => {
+      const sn = season(gg, year) ?? (gg.seasons.push({ year, placements: [] }), season(gg, year)!);
+      sn.placements.push({ id, plantTypeId, at, areaId: areaAt(gg, year, at)?.id ?? "" });
+    });
+    setSel({ kind: "placement", id });
+  };
+
+  // double-click a selected outline to add a node there
+  const onOutlineDbl = (e: React.MouseEvent) => {
+    if (!sel) return;
+    e.stopPropagation();
+    const info = selNodes(g, sel);
+    if (!info) return;
+    const w = toWorld(e.clientX, e.clientY);
+    const near = nearestOnPath(info.nodes, info.closed, w);
+    if (near.d > 12 * px + 6) return;
+    store.commit((gg) => setSelNodes(gg, sel, insertNode(info.nodes, info.closed, near.seg, near.t)));
+    setSel({ ...sel, node: near.seg + 1 });
+  };
+  const onNodeDbl = (e: React.MouseEvent, i: number) => {
+    e.stopPropagation();
+    if (!sel) return;
+    const info = selNodes(g, sel);
+    if (!info?.curves) return;
+    store.commit((gg) => {
+      const nodes = info.nodes.map((n) => ({ ...n }));
+      nodes[i] = isSmooth(nodes[i]) ? { p: nodes[i].p } : smoothNode(nodes, i, info.closed);
+      setSelNodes(gg, sel, nodes);
+    });
+  };
+
+  // ---------- render helpers ----------
+  const isSel = (kind: Selection["kind"], id: string) => sel?.kind === kind && sel.id === id;
+  const plants = plantMap(g);
+  const placements = season(g, year)?.placements ?? [];
+  const warnBy = new Map<string, Warning>();
+  for (const w of warnings) {
+    for (const id of [w.placementId, w.kind === "overlap" ? w.otherId : undefined]) {
+      if (!id) continue;
+      const prev = warnBy.get(id);
+      if (!prev || (w.severe && !prev.severe) || (w.kind !== "overlap" && prev.kind === "overlap")) warnBy.set(id, w);
+    }
+  }
+  const font = (pxSize: number) => pxSize * px;
+  const label = (p: Pt, text: string, size = 12, color = "#3b3b3b", weight = 500) => (
+    <text x={p.x} y={p.y} fontSize={font(size)} fill={color} fontWeight={weight} textAnchor="middle" dominantBaseline="middle"
+      style={{ pointerEvents: "none", userSelect: "none" }} paintOrder="stroke" stroke="rgba(255,255,255,0.7)" strokeWidth={font(3)}>
+      {text}
+    </text>
+  );
+
+  const W = g.lot.width, H = g.lot.depth;
+  const gridMinor = 12 * s >= 6;
+  const gridLines: string[] = [];
+  for (let x = 0; x <= W; x += 12) if (gridMinor || x % 120 === 0) gridLines.push(`M${x},0V${H}`);
+  for (let y = 0; y <= H; y += 12) if (gridMinor || y % 120 === 0) gridLines.push(`M0,${y}H${W}`);
+  const major: string[] = [];
+  for (let x = 0; x <= W; x += 120) major.push(`M${x},0V${H}`);
+  for (let y = 0; y <= H; y += 120) major.push(`M0,${y}H${W}`);
+
+  const structures = g.structures.filter((x) => x.kind !== "trellis_arch");
+  const trellises = g.structures.filter((x) => x.kind === "trellis_arch");
+  const polyD = (pts: Pt[]) => "M" + pts.map((p) => `${p.x},${p.y}`).join("L") + "Z";
+
+  const renderStructure = (st: Structure) => {
+    const c = centroid(st.outline);
+    const big = st.kind === "house" || st.kind === "garage" || st.kind === "driveway" || st.kind === "patio" || st.kind === "porch";
+    const selected = isSel("structure", st.id);
+    return (
+      <g key={st.id} onPointerDown={(e) => startMove(e, { kind: "structure", id: st.id })} onDoubleClick={selected ? onOutlineDbl : undefined} style={{ cursor: "move" }}>
+        <path d={polyD(st.outline)} fill={STRUCT_FILL[st.kind]} stroke={selected ? SEL : st.kind === "trellis_arch" ? "#6d4c41" : "#8a7d6a"}
+          strokeWidth={(selected ? 2.5 : st.kind === "trellis_arch" ? 2 : 1.2) * px}
+          strokeDasharray={st.kind === "trellis_arch" || st.estimated ? `${6 * px} ${4 * px}` : undefined}
+          style={st.kind === "trellis_arch" ? { pointerEvents: "stroke" } : undefined} />
+        {st.label && (big || s > 0.9) && label(st.kind === "trellis_arch" ? { x: c.x, y: st.outline[0].y - 8 * px } : c, st.label, big ? 13 : 10, "#5d5346")}
+      </g>
+    );
+  };
+
+  const renderWalk = (w: Walkway) => {
+    const d = nodesToD(w.centerline, false);
+    const selected = isSel("path", w.id);
+    return (
+      <g key={w.id} onPointerDown={(e) => startMove(e, { kind: "path", id: w.id })} onDoubleClick={selected ? onOutlineDbl : undefined} style={{ cursor: "move" }}>
+        <path d={d} fill="none" stroke={WALK_FILL[w.kind]} strokeWidth={w.widthIn} strokeLinecap="butt" />
+        {stones(w).map((st, i) => {
+          const z = w.stoneSizeIn || 16;
+          return <rect key={i} x={-z / 2} y={-z / 2} width={z} height={z} rx={z * 0.3} fill="#a8a69e" stroke="#76746c" strokeWidth={px}
+            transform={`translate(${st.p.x},${st.p.y}) rotate(${st.angle})`} />;
+        })}
+        <path d={d} fill="none" stroke="transparent" strokeWidth={Math.max(w.widthIn, 12 * px)} />
+        {selected && <path d={d} fill="none" stroke={SEL} strokeWidth={1.5 * px} strokeDasharray={`${5 * px} ${4 * px}`} style={{ pointerEvents: "none" }} />}
+      </g>
+    );
+  };
+
+  const renderArea = (a: Area) => {
+    const selected = isSel("area", a.id);
+    return (
+      <g key={a.id} onPointerDown={(e) => startMove(e, { kind: "area", id: a.id })} onDoubleClick={selected ? onOutlineDbl : undefined} style={{ cursor: "move" }}>
+        <path d={nodesToD(a.shape, true)} fill={areaSun?.get(a.id) ? heatColor(areaSun.get(a.id)!.avg) : AREA_FILL[a.kind]} fillOpacity={areaSun ? 0.8 : 0.55}
+          stroke={selected ? SEL : EDGE_STROKE[a.edging ?? "none"]} strokeWidth={(selected ? 2.5 : a.edging && a.edging !== "none" ? 2.5 : 1.3) * px}
+          strokeDasharray={a.estimated && !selected ? `${6 * px} ${4 * px}` : undefined} />
+      </g>
+    );
+  };
+  const renderAreaLabel = (a: Area) => {
+    const m = areaMetrics(a);
+    const big = Math.max(m.w, m.h) * s;
+    if (big < 18) return null;
+    const c = m.center;
+    return (
+      <g key={"l" + a.id}>
+        {label(c, a.code, 13, "#3e2a14", 700)}
+        {big > 140 && s > 0.6 && !areaSun && label({ x: c.x, y: c.y + 14 * px }, a.name, 10, "#4e3b26")}
+        {areaSun?.get(a.id) && label({ x: c.x, y: c.y + 14 * px }, `${areaSun.get(a.id)!.avg.toFixed(1)} h`, 11, "#1a1a1a", 700)}
+      </g>
+    );
+  };
+
+  // ---------- scale bar ----------
+  const rect = svgRef.current?.getBoundingClientRect();
+  const vh = rect?.height ?? 600, vw = rect?.width ?? 800;
+  const barFt = [1, 2, 5, 10, 20, 50, 100].find((f) => f * 12 * s >= 70) ?? 100;
+  const barPx = barFt * 12 * s;
+
+  const selInfo = sel ? selNodes(g, sel) : null;
+
+  return (
+    <svg
+      ref={svgRef}
+      className="canvas"
+      xmlns="http://www.w3.org/2000/svg"
+      onPointerDownCapture={onDownCapture}
+      onPointerDown={onBgDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={onDrop}
+    >
+      <rect x={0} y={0} width="100%" height="100%" fill="#eef2e6" />
+      <g transform={`translate(${view.tx},${view.ty}) scale(${s})`}>
+        {/* street */}
+        <rect x={W} y={-72} width={150} height={H + 144} fill="#9e9e9e" />
+        <line x1={W} y1={-72} x2={W} y2={H + 72} stroke="#e0e0e0" strokeWidth={4} />
+        {s > 0.2 && <text x={W + 75} y={H / 2} fontSize={font(14)} fill="#f5f5f5" textAnchor="middle" transform={`rotate(90 ${W + 75} ${H / 2})`} style={{ pointerEvents: "none" }}>STREET</text>}
+        {/* lot */}
+        <rect x={0} y={0} width={W} height={H} fill="#cfe2b2" stroke="#7f9b62" strokeWidth={1.5 * px} />
+        <path d={gridLines.join("")} stroke="#9fb886" strokeOpacity={0.35} strokeWidth={0.7 * px} style={{ pointerEvents: "none" }} />
+        <path d={major.join("")} stroke="#86a46a" strokeOpacity={0.5} strokeWidth={1 * px} style={{ pointerEvents: "none" }} />
+
+        {structures.map(renderStructure)}
+        {g.paths.filter((w) => isActive(w, year)).map(renderWalk)}
+        {g.areas.filter((a) => isActive(a, year)).map(renderArea)}
+        {trellises.map(renderStructure)}
+
+        {/* plants */}
+        {placements.map((p) => {
+          const pt = plants.get(p.plantTypeId);
+          if (!pt) return null;
+          const r = pt.spreadIn / 2;
+          const w = warnBy.get(p.id);
+          const selected = isSel("placement", p.id);
+          return (
+            <g key={p.id} onPointerDown={(e) => startMove(e, { kind: "placement", id: p.id })} style={{ cursor: "grab" }}>
+              <circle cx={p.at.x} cy={p.at.y} r={r} fill={pt.color ?? "#66bb6a"} fillOpacity={0.6} stroke="rgba(0,0,0,0.45)" strokeWidth={px} />
+              {w && <circle cx={p.at.x} cy={p.at.y} r={r + 3 * px} fill="none" stroke={w.kind === "overlap" ? "#fb8c00" : w.severe ? "#e53935" : "#fdd835"}
+                strokeWidth={2.5 * px} strokeDasharray={w.kind === "overlap" ? `${3 * px} ${2 * px}` : undefined} />}
+              {selected && <circle cx={p.at.x} cy={p.at.y} r={r + 6 * px} fill="none" stroke={SEL} strokeWidth={2 * px} />}
+              {r * s > 9 && label(p.at, pt.name.slice(0, 2), Math.min(11, r * s * 0.8), "#1b1b1b", 600)}
+              {p.count && p.count > 1 && r * s > 6 && label({ x: p.at.x + r * 0.8, y: p.at.y - r * 0.8 }, `×${p.count}`, 9, "#000")}
+            </g>
+          );
+        })}
+
+        {/* shadows (drawn as unions: each group is one flat tone) */}
+        {sunPos && (
+          <g style={{ pointerEvents: "none" }} data-shadows="1">
+            {!sunPos.up && <rect x={-200} y={-200} width={W + 600} height={H + 400} fill="#0d1b3d" opacity={0.45} />}
+            {([[0.6, 1.01, 0.34], [0.25, 0.6, 0.15], [0, 0.25, 0.06]] as const).map(([lo, hi, op]) => (
+              <g key={lo} opacity={op}>
+                {shades.filter((sh) => sh.density >= lo && sh.density < hi).map((sh, i) => (
+                  <path key={i} d={polyD(sh.pts)} fill="#101830" />
+                ))}
+              </g>
+            ))}
+            {/* roofs are in the sun: redraw tall structures above the shading */}
+            {sunPos.up && structures.filter((st) => st.heightIn >= 60).map(renderStructure)}
+          </g>
+        )}
+
+        {/* fences */}
+        {g.lot.fences.map((f) => {
+          const d = "M" + f.points.map((p) => `${p.x},${p.y}`).join("L");
+          const selected = isSel("fence", f.id);
+          return (
+            <g key={f.id} onPointerDown={(e) => startMove(e, { kind: "fence", id: f.id })} onDoubleClick={selected ? onOutlineDbl : undefined} style={{ cursor: "move" }}>
+              <path d={d} fill="none" stroke={selected ? SEL : f.kind === "wood" ? "#795548" : "#78909c"} strokeWidth={(f.kind === "wood" ? 4 : 2.5) * px}
+                strokeDasharray={f.kind === "chainlink" ? `${4 * px} ${2 * px}` : undefined} />
+              {f.gates?.map((gp, i) => <circle key={i} cx={gp.x} cy={gp.y} r={5 * px} fill="#ffb74d" stroke="#795548" strokeWidth={px} />)}
+              <path d={d} fill="none" stroke="transparent" strokeWidth={14 * px} />
+            </g>
+          );
+        })}
+
+        {/* water lines */}
+        {(g.water ?? []).map((w) => {
+          const d = "M" + w.points.map((p) => `${p.x},${p.y}`).join("L");
+          const selected = isSel("water", w.id);
+          const style = WATER_STYLE[w.kind];
+          return (
+            <g key={w.id} onPointerDown={(e) => startMove(e, { kind: "water", id: w.id })} onDoubleClick={selected ? onOutlineDbl : undefined} style={{ cursor: "move" }}>
+              <path d={d} fill="none" stroke={selected ? SEL : style.color} strokeWidth={(selected ? style.w + 1.5 : style.w) * px} strokeLinejoin="round"
+                strokeDasharray={style.dash ? style.dash.map((x) => x * px).join(" ") : undefined} />
+              <path d={d} fill="none" stroke="transparent" strokeWidth={14 * px} />
+            </g>
+          );
+        })}
+
+        {/* trees: canopy edge + trunk are clickable, canopy fill is not */}
+        {g.trees.map((t) => {
+          const selected = isSel("tree", t.id);
+          return (
+            <g key={t.id} onPointerDown={(e) => startMove(e, { kind: "tree", id: t.id })} style={{ cursor: "move" }}>
+              <circle cx={t.trunk.x} cy={t.trunk.y} r={t.canopyRadius} fill="#2e7d32" fillOpacity={0.12} stroke={selected ? SEL : "#2e7d32"}
+                strokeOpacity={selected ? 1 : 0.55} strokeWidth={(selected ? 2.5 : 1.5) * px}
+                strokeDasharray={t.estimated ? `${8 * px} ${5 * px}` : undefined} style={{ pointerEvents: "stroke" }} />
+              <circle cx={t.trunk.x} cy={t.trunk.y} r={Math.max(10, 5 * px)} fill="#6d4c41" stroke={selected ? SEL : "#3e2723"} strokeWidth={px} />
+              {label({ x: t.trunk.x, y: t.trunk.y + Math.max(10, 5 * px) + 9 * px }, t.name, 11, "#1b5e20", 600)}
+            </g>
+          );
+        })}
+
+        {g.areas.filter((a) => isActive(a, year)).map(renderAreaLabel)}
+
+        {/* node editing overlay */}
+        {sel && selInfo && (
+          <g data-noexport="1">
+            {selInfo.curves && selInfo.nodes.map((n, i) => (
+              <g key={"h" + i}>
+                {(["in", "out"] as const).map((part) => {
+                  const h = n[part];
+                  if (!h) return null;
+                  return (
+                    <g key={part}>
+                      <line x1={n.p.x} y1={n.p.y} x2={h.x} y2={h.y} stroke={SEL} strokeWidth={px} />
+                      <circle cx={h.x} cy={h.y} r={5 * px} fill="#fff" stroke={SEL} strokeWidth={1.5 * px} style={{ cursor: "pointer" }}
+                        onPointerDown={(e) => startNode(e, i, part)} />
+                    </g>
+                  );
+                })}
+              </g>
+            ))}
+            {selInfo.nodes.map((n, i) => {
+              const on = sel.node === i;
+              const r = 6 * px;
+              const common = {
+                fill: on ? SEL : "#fff", stroke: SEL, strokeWidth: 1.8 * px, style: { cursor: "pointer" },
+                onPointerDown: (e: RPE) => startNode(e, i, "p"), onDoubleClick: (e: React.MouseEvent) => onNodeDbl(e, i),
+              };
+              return isSmooth(n)
+                ? <circle key={"n" + i} cx={n.p.x} cy={n.p.y} r={r} {...common} />
+                : <rect key={"n" + i} x={n.p.x - r} y={n.p.y - r} width={2 * r} height={2 * r} {...common} />;
+            })}
+          </g>
+        )}
+        {sel?.kind === "tree" && (() => {
+          const t = g.trees.find((x) => x.id === sel.id);
+          return t ? label({ x: t.trunk.x, y: t.trunk.y - t.canopyRadius - 10 * px }, `canopy ⌀ ${fmtLen(t.canopyRadius * 2)}`, 11, SEL, 600) : null;
+        })()}
+      </g>
+
+      {/* north arrow */}
+      <g transform={`translate(${vw - 36},40)`} style={{ pointerEvents: "none" }}>
+        <circle r={20} fill="rgba(255,255,255,0.85)" stroke="#555" />
+        <path d="M0,-15 L7,8 L0,3 L-7,8 Z" fill="#c62828" />
+        <text y={-24} textAnchor="middle" fontSize={11} fontWeight={700} fill="#333">N</text>
+      </g>
+      {sunPos && (() => {
+        const t = towardSun(sunPos);
+        const r = 20 * Math.cos(Math.max(0, sunPos.alt)); // higher sun = closer to the centre
+        return (
+          <g transform={`translate(${vw - 36},96)`} style={{ pointerEvents: "none" }}>
+            <circle r={20} fill="rgba(255,255,255,0.85)" stroke="#555" />
+            {sunPos.up
+              ? <><line x1={0} y1={0} x2={t.x * r} y2={t.y * r} stroke="#f9a825" strokeWidth={2} />
+                  <circle cx={t.x * r} cy={t.y * r} r={6} fill="#fdd835" stroke="#f57f17" /></>
+              : <text textAnchor="middle" dominantBaseline="middle" fontSize={14}>☾</text>}
+            <text y={32} textAnchor="middle" fontSize={10} fill="#333">sun</text>
+          </g>
+        );
+      })()}
+      {/* scale bar */}
+      <g transform={`translate(16,${vh - 22})`} style={{ pointerEvents: "none" }}>
+        <rect x={-6} y={-18} width={barPx + 60} height={28} rx={4} fill="rgba(255,255,255,0.85)" />
+        <rect x={0} y={-4} width={barPx / 2} height={6} fill="#333" />
+        <rect x={barPx / 2} y={-4} width={barPx / 2} height={6} fill="#fff" stroke="#333" strokeWidth={1} />
+        <text x={barPx + 6} y={2} fontSize={11} fill="#333">{barFt} ft</text>
+        <text x={0} y={-8} fontSize={9} fill="#666">grid 1 ft</text>
+      </g>
+    </svg>
+  );
+}

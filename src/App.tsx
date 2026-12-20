@@ -1,0 +1,230 @@
+import { Suspense, lazy, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Canvas, type View } from "./components/Canvas";
+import { Panel, type Tab } from "./components/Panel";
+import { AreaTable } from "./components/AreaTable";
+import { seedGarden, useGarden } from "./store";
+import type { Garden, Selection } from "./types";
+import { checks, copyPerennialsForward, deleteSel, duplicateSel, ensureSeason, selNodes, setSelNodes, uid } from "./model";
+import { rectNodes, round1, snapPt } from "./geometry";
+import { exportPng } from "./exportPng";
+import { SunBar, initialSun, parseDay, sunDateOf, type SunState } from "./components/SunBar";
+import { areaSunHours, dayShadows, shadows, sunAt } from "./sun";
+
+// three.js is big: load the 3D view only when it's opened
+const View3D = lazy(() => import("./components/View3D"));
+
+export default function App() {
+  const store = useGarden();
+  const g = store.garden;
+  const years = g.seasons.map((s) => s.year);
+  // open on the latest year that has plantings
+  const [year, setYear] = useState(() => Math.max(2026, ...g.seasons.filter((s) => s.placements.length).map((s) => s.year)));
+  const [sel, setSelRaw] = useState<Selection | null>(null);
+  const [tab, setTab] = useState<Tab>("details");
+  const [snapOn, setSnapOn] = useState(true);
+  const [showTable, setShowTable] = useState(false);
+  const [view, setView] = useState<View>({ tx: 20, ty: 20, s: 0.5 });
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const [toast, setToast] = useState("");
+  const [mode3d, setMode3d] = useState(false);
+  const glRef = useRef<HTMLCanvasElement | null>(null);
+
+  const setSel = useCallback((s: Selection | null) => {
+    setSelRaw(s);
+    if (s && s.kind !== "plant") setTab((t) => (t === "plants" && s.kind !== "area" ? "details" : t === "checks" ? "checks" : t));
+  }, []);
+  const flash = (msg: string) => { setToast(msg); setTimeout(() => setToast(""), 2500); };
+
+  const warnings = useMemo(() => checks(g, year), [g, year]);
+  // ---- sun & shade ----
+  const [sun, setSunRaw] = useState<SunState>(initialSun);
+  const setSun = useCallback((fn: (s: SunState) => SunState) => setSunRaw(fn), []);
+  const sunDate = useMemo(() => sunDateOf(sun), [sun]);
+  const sunPos = useMemo(() => sunAt(g, sunDate), [g.site, sunDate]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shades = useMemo(() => (sun.on ? shadows(g, sunPos, sunDate) : []), [sun.on, g, sunPos, sunDate]);
+  // the all-day sums are heavier: compute them from a deferred copy so dragging stays smooth
+  const gLazy = useDeferredValue(g);
+  const sunDay = useMemo(() => (sun.on && sun.heat ? dayShadows(gLazy, parseDay(sun.day)) : null), [sun.on, sun.heat, sun.day, gLazy]);
+  const areaSun = useMemo(() => (sunDay ? areaSunHours(gLazy, year, sunDay) : null), [sunDay, gLazy, year]);
+
+  const seedRev = seedGarden().seedRevision ?? 0;
+  const seedOutdated = (g.seedRevision ?? 0) < seedRev;
+
+  const fit = useCallback(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const W = g.lot.width + 160, H = g.lot.depth + 40;
+    const s = Math.min(r.width / W, r.height / H) * 0.96;
+    setView({ s, tx: (r.width - g.lot.width * s) / 2 - 60 * s, ty: (r.height - g.lot.depth * s) / 2 });
+  }, [g.lot.width, g.lot.depth]);
+  useEffect(() => { fit(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // keyboard
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT") return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? store.redo() : store.undo(); }
+      else if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); store.redo(); }
+      else if (mod && e.key.toLowerCase() === "d" && sel) {
+        e.preventDefault();
+        let ns: Selection | null = null;
+        store.commit((gg) => { ns = duplicateSel(gg, sel, year); });
+        if (ns) setSel(ns);
+      } else if ((e.key === "Delete" || e.key === "Backspace") && sel) {
+        e.preventDefault();
+        const info = sel.node != null ? selNodes(store.ref.current, sel) : null;
+        if (info && sel.node != null) {
+          const i = sel.node;
+          if (info.nodes.length > (info.closed ? 3 : 2)) store.commit((gg) => setSelNodes(gg, sel, info.nodes.filter((_, k) => k !== i)));
+          setSelRaw({ ...sel, node: undefined });
+        } else {
+          store.commit((gg) => { deleteSel(gg, sel, year); });
+          setSel(null);
+        }
+      } else if (e.key === "Escape") setSel(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sel, year, store, setSel]);
+
+  const viewCenter = () => {
+    const r = svgRef.current!.getBoundingClientRect();
+    return snapPt({ x: (r.width / 2 - view.tx) / view.s, y: (r.height / 2 - view.ty) / view.s }, 12);
+  };
+
+  const addBed = () => {
+    const c = viewCenter();
+    const id = uid("a");
+    store.commit((gg) => {
+      gg.areas.push({ id, code: "new", name: "New bed", kind: "in_ground", shape: rectNodes(c.x - 24, c.y - 48, 48, 96), activeFrom: year });
+    });
+    setSel({ kind: "area", id }); setTab("details");
+  };
+  const addPath = () => {
+    const c = viewCenter();
+    const id = uid("w");
+    store.commit((gg) => {
+      gg.paths.push({
+        id, name: "Stepping stones", kind: "stepping_stones", widthIn: 24, stoneSizeIn: 16, spacingIn: 24, activeFrom: year,
+        centerline: [
+          { p: round1({ x: c.x - 72, y: c.y }), out: round1({ x: c.x - 24, y: c.y - 48 }) },
+          { p: round1({ x: c.x + 72, y: c.y }), in: round1({ x: c.x + 24, y: c.y + 48 }) },
+        ],
+      });
+    });
+    setSel({ kind: "path", id }); setTab("details");
+  };
+  const addTree = () => {
+    const c = viewCenter();
+    const id = uid("t");
+    store.commit((gg) => { gg.trees.push({ id, name: "New tree", trunk: c, canopyRadius: 96, canopyHeight: 240, deciduous: true, estimated: true }); });
+    setSel({ kind: "tree", id }); setTab("details");
+  };
+
+  const addWater = () => {
+    const c = viewCenter();
+    const id = uid("h");
+    store.commit((gg) => { (gg.water ??= []).push({ id, kind: "drip", label: "New water line", points: [{ x: c.x - 60, y: c.y }, { x: c.x + 60, y: c.y }] }); });
+    setSel({ kind: "water", id }); setTab("details");
+  };
+
+  const addYear = () => {
+    const ny = Math.max(...years) + 1;
+    store.commit((gg) => { ensureSeason(gg, ny); });
+    setYear(ny);
+  };
+  const copyForward = () => {
+    let n = 0;
+    store.commit((gg) => { n = copyPerennialsForward(gg, year); });
+    flash(n ? `Copied ${n} perennial plantings into ${year + 1}` : `Nothing new to copy into ${year + 1}`);
+    setYear(year + 1);
+  };
+
+  const exportJson = () => {
+    const blob = new Blob([JSON.stringify(g, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    Object.assign(document.createElement("a"), { href: url, download: `garden-${new Date().toISOString().slice(0, 10)}.json` }).click();
+    URL.revokeObjectURL(url);
+  };
+  const importJson = async (f: File) => {
+    try {
+      const data = JSON.parse(await f.text()) as Garden;
+      if (!data.lot || !Array.isArray(data.areas) || !Array.isArray(data.seasons)) throw new Error("Not a garden file");
+      store.replace(data);
+      setSel(null);
+      if (data.seasons.length) setYear(Math.max(...data.seasons.map((s) => s.year)));
+      flash("Imported " + f.name);
+    } catch (err) {
+      alert("Couldn't import: " + (err as Error).message);
+    }
+  };
+
+  return (
+    <div className="app">
+      <header className="toolbar">
+        <h1>🌱 Garden Planner</h1>
+        <div className="group">
+          <select value={year} onChange={(e) => { setYear(Number(e.target.value)); setSel(null); }}>
+            {years.map((y) => <option key={y} value={y}>{y}</option>)}
+          </select>
+          <button onClick={addYear} title="Add next year">+ Year</button>
+          <button onClick={copyForward} title={`Copy perennials from ${year} into ${year + 1}`}>Perennials → {year + 1}</button>
+        </div>
+        <div className="group">
+          <button onClick={addBed}>+ Bed</button>
+          <button onClick={addPath}>+ Stone path</button>
+          <button onClick={addTree}>+ Tree</button>
+          <button onClick={addWater}>+ Water line</button>
+        </div>
+        <div className="group">
+          <button onClick={store.undo} title="Undo (Ctrl+Z)">↶</button>
+          <button onClick={store.redo} title="Redo (Ctrl+Y)">↷</button>
+          <label className="check"><input type="checkbox" checked={snapOn} onChange={(e) => setSnapOn(e.target.checked)} /> Snap 6″</label>
+          <button className={mode3d ? "on" : ""} onClick={() => setMode3d((v) => !v)} title="Switch between the 2D plan and the 3D view">{mode3d ? "2D" : "3D"}</button>
+          {!mode3d && <button onClick={fit}>Fit</button>}
+          <button onClick={() => setShowTable((v) => !v)}>Table</button>
+          <button className={sun.on ? "on" : ""} onClick={() => setSun((s) => ({ ...s, on: !s.on, playing: false }))}>☀ Sun</button>
+        </div>
+        <div className="group">
+          <button onClick={exportJson}>Export</button>
+          <button onClick={() => fileRef.current?.click()}>Import</button>
+          <button onClick={() => {
+            if (mode3d && glRef.current) {
+              Object.assign(document.createElement("a"), { href: glRef.current.toDataURL("image/png"), download: `garden-3d-${year}.png` }).click();
+            } else if (svgRef.current) exportPng(svgRef.current, `garden-${year}.png`);
+          }}>PNG</button>
+          <button onClick={() => { if (confirm("Replace everything with the original seed data? (Export first if you want a backup.)")) { store.replace(seedGarden()); setSel(null); } }}>Reset</button>
+          <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importJson(f); e.target.value = ""; }} />
+        </div>
+      </header>
+      <main className="main">
+        <div className="stage">
+          {mode3d && (
+            <Suspense fallback={<div className="loading3d">Loading 3D…</div>}>
+              <View3D g={g} year={year} sel={sel} setSel={setSel} sunPos={sun.on ? sunPos : null} sunDate={sun.on ? sunDate : new Date()} areaSun={areaSun} canvasRef={glRef} />
+            </Suspense>
+          )}
+          <div className={mode3d ? "hidden2d" : "stage2d"}>
+          <Canvas store={store} year={year} sel={sel} setSel={setSel} snap={snapOn ? 6 : 0} warnings={warnings} view={view} setView={setView} svgRef={svgRef}
+            shades={shades} sunPos={sun.on ? sunPos : null} areaSun={areaSun} />
+          </div>
+          {sun.on && <SunBar g={g} sun={sun} setSun={setSun} pos={sunPos} />}
+          {showTable && <AreaTable g={g} year={year} sel={sel} setSel={setSel} onClose={() => setShowTable(false)} areaSun={areaSun} sunDay={sun.day} />}
+          {toast && <div className="toast">{toast}</div>}
+          {seedOutdated && (
+            <div className="banner">
+              The seed data file has been updated (new measurements). Your saved copy is older.
+              <button onClick={() => { store.replace(seedGarden()); setSel(null); flash("Loaded the updated seed data"); }}>Load update</button>
+              <button onClick={() => store.commit((gg) => { gg.seedRevision = seedRev; })}>Keep mine</button>
+            </div>
+          )}
+        </div>
+        <Panel store={store} year={year} sel={sel} setSel={setSel} warnings={warnings} tab={tab} setTab={setTab} areaSun={areaSun} sunDay={sunDay} sunDayLabel={sun.day} />
+      </main>
+    </div>
+  );
+}

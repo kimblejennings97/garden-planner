@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "seedRevision": 10,
+  "seedRevision": 11,
   "name": "Springdale yard",
   "site": {
     "place": "Springdale, AR",
@@ -438,11 +438,11 @@
         },
         {
           "x": 132,
-          "y": 356
+          "y": 336
         },
         {
           "x": 28,
-          "y": 356
+          "y": 336
         }
       ]
     },

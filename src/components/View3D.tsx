@@ -8,9 +8,9 @@ import * as THREE from "three";
 import type { Area, Garden, Pt, Selection, Structure, Tree, Walkway } from "../types";
 import { areaMetrics, areaPolygon, groundAt, isActive, plantMap, season, selPoints, stones } from "../model";
 import { phaseOf } from "../calendar";
-import { buildPlant, buildTreeCrown } from "../plants3d";
+import { buildPlant, buildTreeCrown, formOf, type ArchSupport } from "../plants3d";
 import type { Phase, Placement, PlantType } from "../types";
-import { bbox, dist, sample } from "../geometry";
+import { bbox, dist, pointInPolygon, sample } from "../geometry";
 import { heatColor, leafOn, type AreaSun, type SunPos } from "../sun";
 
 const FT = 1 / 12;
@@ -248,7 +248,7 @@ function TreeMesh({ t, leaves, selected, onClick }: { t: Tree; leaves: boolean; 
       </mesh>
       {crown && (
         <mesh geometry={crown} castShadow receiveShadow>
-          <meshStandardMaterial ref={mat} vertexColors roughness={0.95} emissive={selected ? SEL : "#000000"} emissiveIntensity={selected ? 0.4 : 0} />
+          <meshStandardMaterial ref={mat} vertexColors side={THREE.DoubleSide} roughness={0.9} {...CROWN_WIND} emissive={selected ? SEL : "#000000"} emissiveIntensity={selected ? 0.4 : 0} />
         </mesh>
       )}
     </group>
@@ -285,11 +285,61 @@ function TextSprite({ text, position }: { text: string; position: [number, numbe
 }
 
 /** One plant: a procedural model for its phase, or a faint marker when it isn't in the ground. */
-function PlantMesh({ p, pt, phase, base, selected, onClick }: {
-  p: Placement; pt: PlantType; phase: Phase; base: number; selected: boolean; onClick: (e: ThreeEvent<MouseEvent>) => void;
+// ---------------------------------------------------------------- wind
+/** Seconds of animation time, shared by every swaying material. */
+const WIND = { value: 0 };
+/**
+ * Make a material sway in the wind: the whole plant bends (more the higher up, by bend·y²) and
+ * leaves flutter (by flutter·y, faster and out of step). Each object gets its own phase from its
+ * position, so a bed doesn't move in lockstep.
+ */
+function windShader(bend: number, flutter: number) {
+  return {
+    onBeforeCompile: (sh: THREE.WebGLProgramParametersWithUniforms) => {
+      sh.uniforms.uWind = WIND;
+      sh.vertexShader = "uniform float uWind;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+        {
+          vec3 wo = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float h = max(position.y, 0.0);
+          float ph = wo.x * 0.37 + wo.z * 0.23;
+          float gust = 0.65 + 0.35 * sin(uWind * 0.31 + ph * 0.2);
+          float sway = ${bend.toFixed(5)} * h * h * gust * (sin(uWind * 1.3 + ph) + 0.3 * sin(uWind * 2.9 + ph * 1.7));
+          float fl = ${flutter.toFixed(5)} * h * sin(uWind * 6.0 + position.x * 9.0 + position.z * 7.0 + ph);
+          transformed.x += sway + fl;
+          transformed.z += sway * 0.55 - fl * 0.6;
+          transformed.y += fl * 0.4;
+        }`);
+    },
+    customProgramCacheKey: () => `wind-${bend}-${flutter}`,
+  };
+}
+export const PLANT_WIND = windShader(0.0045, 0.006);
+const CROWN_WIND = windShader(0.00012, 0.004);
+
+/** Advances the wind clock. */
+export function WindClock() {
+  useFrame(({ clock }) => { WIND.value = clock.elapsedTime; });
+  return null;
+}
+
+/** The tunnel arch over this spot, in the plant's own frame, if it's a climber under one. */
+function archFor(g: Garden, p: Placement, pt: PlantType, base: number): ArchSupport | undefined {
+  if (formOf(pt) !== "vine") return undefined;
+  const st = g.structures.find((s) => s.kind === "trellis_arch" && pointInPolygon(p.at, s.outline));
+  if (!st) return undefined;
+  const b = bbox(st.outline);
+  const alongY = b.h >= b.w; // arches span the short side
+  const r = ((alongY ? b.w : b.h) / 2) * FT;
+  const c = ((alongY ? b.minX + b.w / 2 - p.at.x : b.minY + b.h / 2 - p.at.y)) * FT;
+  return { axis: alongY ? "x" : "z", c, r, rise: Math.max(1, st.heightIn * FT - base) };
+}
+
+function PlantMesh({ p, pt, phase, base, winter, arch, selected, onClick }: {
+  p: Placement; pt: PlantType; phase: Phase; base: number; winter: boolean; arch?: ArchSupport; selected: boolean; onClick: (e: ThreeEvent<MouseEvent>) => void;
 }) {
-  const geo = useMemo(() => buildPlant(pt, { phase, seed: p.id, count: p.count }),
-    [pt.id, pt.spreadIn, pt.heightIn, pt.color, phase, p.id, p.count]); // eslint-disable-line react-hooks/exhaustive-deps
+  const archKey = arch ? `${arch.axis}${arch.c.toFixed(2)}${arch.r.toFixed(2)}${arch.rise.toFixed(2)}` : "";
+  const geo = useMemo(() => buildPlant(pt, { phase, seed: p.id, count: p.count, month: winter ? 12 : 7, arch }),
+    [pt.id, pt.spreadIn, pt.heightIn, pt.color, phase, p.id, p.count, winter, archKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => geo?.dispose(), [geo]);
   const pos: [number, number, number] = [p.at.x * FT, base, p.at.y * FT];
   const r = Math.max(0.15, pt.spreadIn / 24);
@@ -304,8 +354,8 @@ function PlantMesh({ p, pt, phase, base, selected, onClick }: {
   return (
     <group position={pos}>
       <mesh geometry={geo} castShadow receiveShadow onClick={onClick}>
-        <meshStandardMaterial vertexColors side={THREE.DoubleSide} roughness={0.8} metalness={0}
-          emissive={selected ? SEL : "#000000"} emissiveIntensity={selected ? 0.45 : 0} />
+        <meshStandardMaterial vertexColors side={THREE.DoubleSide} roughness={0.72} metalness={0}
+          emissive={selected ? SEL : "#000000"} emissiveIntensity={selected ? 0.45 : 0} {...PLANT_WIND} />
       </mesh>
     </group>
   );
@@ -435,6 +485,7 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
           <StructureMesh st={st} selected={isSel("structure", st.id)} onClick={pick({ kind: "structure", id: st.id })} />
         </group>
       ))}
+      <WindClock />
       <HipRoof g={g} />
       {g.lot.fences.map((f) => (
         <FenceMesh key={f.id} pts={f.points} heightIn={f.heightIn} kind={f.kind} selected={isSel("fence", f.id)} onClick={pick({ kind: "fence", id: f.id })} />
@@ -457,7 +508,8 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
         const pt = plants.get(p.plantTypeId);
         if (!pt) return null;
         const base = bedTop(areasById.get(p.areaId)) * FT + gnd(p.at);
-        return <PlantMesh key={p.id} p={p} pt={pt} phase={phaseOf(p, pt, month)} base={base}
+        return <PlantMesh key={p.id} p={p} pt={pt} phase={phaseOf(p, pt, month)} base={base} winter={month <= 2 || month >= 11}
+          arch={archFor(g, p, pt, bedTop(areasById.get(p.areaId)) * FT)}
           selected={isSel("placement", p.id)} onClick={pick({ kind: "placement", id: p.id })} />;
       })}
       {g.trees.map((t) => (

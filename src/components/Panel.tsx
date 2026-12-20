@@ -9,10 +9,17 @@ import { bbox, isSmooth, polylineLength, round1, smoothNode } from "../geometry"
 import { fmtLen, fmtSqFt } from "../format";
 import { Check, LengthField, NumField, Row, Select, TextField } from "./Fields";
 import { sunClass, sunHoursAt, type AreaSun, type dayShadows } from "../sun";
+import type { Phase, PlantCalendar } from "../types";
+import {
+  DEFAULT_CALENDARS, MONTHS, MONTHS_LONG, PHASES, PHASE_LABEL, autoPhase, bloomMonths, calendarFor, fmtMonths, fmtPlantDate,
+} from "../calendar";
+import { PhaseStrip } from "./PhaseStrip";
 
 interface Props {
   store: GardenStore;
   year: number;
+  month: number;
+  setMonth: (m: number) => void;
   sel: Selection | null;
   setSel: (s: Selection | null) => void;
   warnings: Warning[];
@@ -46,7 +53,7 @@ export function Panel(props: Props) {
 }
 
 // ---------------------------------------------------------------- details
-function Details({ store, year, sel, setSel, warnings, areaSun, sunDay, sunDayLabel }: Props) {
+function Details({ store, year, month, setMonth, sel, setSel, warnings, areaSun, sunDay, sunDayLabel }: Props) {
   const g = store.garden;
   if (!sel) return <Overview g={g} year={year} />;
   const find = <T extends { id: string }>(list: T[]) => list.find((x) => x.id === sel.id);
@@ -74,7 +81,7 @@ function Details({ store, year, sel, setSel, warnings, areaSun, sunDay, sunDayLa
     if (w) body = <WaterDetails w={w} edit={(fn) => edit((gg) => gg.water?.find((x) => x.id === w.id), fn)} />;
   } else if (sel.kind === "placement") {
     const p = season(g, year)?.placements.find((x) => x.id === sel.id);
-    if (p) body = <PlacementDetails p={p} g={g} sunHours={sunDay ? sunHoursAt(p.at, sunDay) : undefined} sunDayLabel={sunDayLabel} warnings={warnings.filter((w) => w.placementId === p.id || w.otherId === p.id)}
+    if (p) body = <PlacementDetails p={p} g={g} month={month} setMonth={setMonth} sunHours={sunDay ? sunHoursAt(p.at, sunDay) : undefined} sunDayLabel={sunDayLabel} warnings={warnings.filter((w) => w.placementId === p.id || w.otherId === p.id)}
       edit={(fn) => edit((gg) => season(gg, year)?.placements.find((x) => x.id === p.id), fn)} />;
   } else if (sel.kind === "plant") {
     const pt = find(g.plants);
@@ -301,7 +308,7 @@ function WaterDetails({ w, edit }: { w: WaterLine; edit: (fn: (w: WaterLine) => 
 }
 
 const RESULTS: Result[] = ["great", "good", "so-so", "poor"];
-function PlacementDetails({ p, g, edit, warnings, sunHours, sunDayLabel }: { p: Placement; g: Garden; edit: (fn: (p: Placement) => void) => void; warnings: Warning[]; sunHours?: number; sunDayLabel: string }) {
+function PlacementDetails({ p, g, month, setMonth, edit, warnings, sunHours, sunDayLabel }: { p: Placement; g: Garden; month: number; setMonth: (m: number) => void; edit: (fn: (p: Placement) => void) => void; warnings: Warning[]; sunHours?: number; sunDayLabel: string }) {
   const pt = g.plants.find((x) => x.id === p.plantTypeId);
   const area = g.areas.find((a) => a.id === p.areaId);
   const options = [...g.plants].sort((a, b) => a.name.localeCompare(b.name)).map((x) => [x.id, x.name] as [string, string]);
@@ -316,6 +323,7 @@ function PlacementDetails({ p, g, edit, warnings, sunHours, sunDayLabel }: { p: 
         return <p className={short ? "warn" : "ok"}>Sun here on {sunDayLabel.slice(5)}: <b>{sunHours.toFixed(1)} h</b> ({sunClass(sunHours)}). {pt.name} wants {pt.sun === "full" ? "full sun (6+ h)" : pt.sun === "part" ? "part sun (3–6 h)" : "shade"}.</p>;
       })()}
       <Row label="Plant"><Select value={p.plantTypeId} options={options} onChange={(v) => edit((x) => { x.plantTypeId = v; })} /></Row>
+      {pt && <PlantingTime p={p} pt={pt} month={month} setMonth={setMonth} edit={edit} />}
       <Row label="Count"><NumField value={p.count} onCommit={(v) => edit((x) => { x.count = v && v > 1 ? v : undefined; })} /></Row>
       <Row label="Result"><Select value={p.result} options={RESULTS} onChange={(v) => edit((x) => { x.result = v; })} /></Row>
       <Row label="Notes"><TextField value={p.notes ?? ""} multiline onCommit={(v) => edit((x) => { x.notes = v || undefined; })} /></Row>
@@ -339,7 +347,99 @@ function PlantDetails({ pt, g, edit }: { pt: PlantType; g: Garden; edit: (fn: (p
       <Row label="Color"><input type="color" value={pt.color ?? "#66bb6a"} onChange={(e) => edit((x) => { x.color = e.target.value; })} /></Row>
       <Check label="Perennial (comes back)" value={pt.perennial} onChange={(v) => edit((x) => { x.perennial = v; })} />
       <Check label="Climber" value={pt.climber} onChange={(v) => edit((x) => { x.climber = v; })} />
+      <CalendarEditor pt={pt} edit={edit} />
     </section>
+  );
+}
+
+const MONTH_OPTS = MONTHS_LONG.map((m, i) => [String(i + 1), m] as [string, string]);
+const WEEK_OPTS = [["", "any week"], ["1", "week 1"], ["2", "week 2"], ["3", "week 3"], ["4", "week 4"]] as [string, string][];
+
+/** When it goes in, what phase it's in, and the Official Planting Calendar switch. */
+function PlantingTime({ p, pt, month, setMonth, edit }: { p: Placement; pt: PlantType; month: number; setMonth: (m: number) => void; edit: (fn: (p: Placement) => void) => void }) {
+  const cal = calendarFor(pt);
+  const planted = p.plantMonth;
+  const blooms = bloomMonths(p, pt);
+  const offSeason = planted && !cal.plantMonths.includes(planted);
+  const auto = autoPhase(p, pt, month);
+  const plantOpts: [string, string][] = [
+    ["", pt.perennial ? "Established (already growing)" : `Recommended: ${MONTHS_LONG[cal.plantMonths[0] - 1]}`],
+    ...MONTH_OPTS,
+  ];
+  return (
+    <div className="plantingtime">
+      <h4>Planting time</h4>
+      <Row label="Planted"><Select value={planted ? String(planted) : ""} options={plantOpts}
+        onChange={(v) => edit((x) => { x.plantMonth = v ? Number(v) : undefined; if (!v) x.plantWeek = undefined; })} /></Row>
+      {planted && <Row label="Week"><Select value={p.plantWeek ? String(p.plantWeek) : ""} options={WEEK_OPTS}
+        onChange={(v) => edit((x) => { x.plantWeek = v ? Number(v) : undefined; })} /></Row>}
+      <p className="muted small">
+        Zone 7a: plant {fmtMonths(cal.plantMonths)}. {blooms.length ? <>Blooms / harvest <b>{fmtMonths(blooms)}</b>.</> : "No bloom expected this year."}
+      </p>
+      {offSeason && <p className="warn soft">{MONTHS_LONG[planted - 1]} is outside the usual planting window ({fmtMonths(cal.plantMonths)}).</p>}
+      <PhaseStrip p={p} pt={pt} month={month} onMonth={setMonth} />
+      <Row label={`In ${MONTHS[month - 1]}`}>
+        <Select value={p.phase ?? ""} options={[["", `Auto: ${PHASE_LABEL[auto]}`], ...PHASES.map((ph) => [ph, PHASE_LABEL[ph]] as [Phase, string])] as [Phase | "", string][]}
+          onChange={(v) => edit((x) => { x.phase = v || undefined; })} />
+      </Row>
+      {p.phase && <p className="muted small">Shown as “{PHASE_LABEL[p.phase]}” whatever month you pick. Set back to Auto to follow the calendar.</p>}
+      {p.official ? (
+        <div className="official on">
+          <span>✓ On the Official Planting Calendar · {fmtPlantDate(planted ?? (pt.perennial ? undefined : cal.plantMonths[0]), p.plantWeek)}</span>
+          <button onClick={() => edit((x) => { x.official = undefined; })}>Remove</button>
+        </div>
+      ) : (
+        <button className="official" onClick={() => edit((x) => {
+          x.official = true;
+          if (!x.plantMonth && !pt.perennial) x.plantMonth = cal.plantMonths[0]; // pin the recommended month
+        })}>＋ Add to Official Planting Calendar</button>
+      )}
+    </div>
+  );
+}
+
+/** Edit a plant type's zone 7a timing. */
+function CalendarEditor({ pt, edit }: { pt: PlantType; edit: (fn: (p: PlantType) => void) => void }) {
+  const c = calendarFor(pt);
+  const set = (patch: Partial<PlantCalendar>) => edit((x) => {
+    const next = { ...calendarFor(x), ...patch };
+    if (next.up && next.bloom) next.toBloom = Math.max(1, next.bloom - next.up);
+    x.calendar = next;
+  });
+  const monthSel = (label: string, v: number | undefined, key: keyof PlantCalendar) => (
+    <Row label={label}><Select value={v ? String(((v - 1) % 12) + 1) : ""} options={MONTH_OPTS} onChange={(s) => set({ [key]: Number(s) } as Partial<PlantCalendar>)} /></Row>
+  );
+  const custom = !!pt.calendar;
+  return (
+    <div className="plantingtime">
+      <h4>Zone 7a calendar {custom && <span className="tag">edited</span>}</h4>
+      <div className="monthchips" title="Months it's good to plant">
+        {MONTHS.map((m, i) => {
+          const on = c.plantMonths.includes(i + 1);
+          return <button key={m} type="button" className={on ? "on" : ""} onClick={() => {
+            const ms = on ? c.plantMonths.filter((x) => x !== i + 1) : [...c.plantMonths, i + 1].sort((a, b) => a - b);
+            if (ms.length) set({ plantMonths: ms });
+          }}>{m}</button>;
+        })}
+      </div>
+      <p className="muted small">Highlighted: good months to plant.</p>
+      {pt.perennial ? (
+        <>
+          {monthSel("Leafs out", c.up, "up")}
+          {monthSel("Bloom starts", c.bloom, "bloom")}
+          <Row label="Bloom lasts (mo)"><NumField value={c.bloomFor} onCommit={(v) => set({ bloomFor: Math.max(0, v ?? 0) })} /></Row>
+          {!c.evergreen && monthSel("Dies back", c.down, "down")}
+          <Check label="Evergreen" value={!!c.evergreen} onChange={(v) => set({ evergreen: v || undefined })} />
+        </>
+      ) : (
+        <>
+          <Row label="Months to bloom"><NumField value={c.toBloom} onCommit={(v) => set({ toBloom: Math.max(1, v ?? 1) })} /></Row>
+          <Row label="Bloom lasts (mo)"><NumField value={c.bloomFor} onCommit={(v) => set({ bloomFor: Math.max(1, v ?? 1) })} /></Row>
+          <Check label="Killed by frost" value={!!c.frostTender} onChange={(v) => set({ frostTender: v || undefined })} />
+        </>
+      )}
+      {custom && DEFAULT_CALENDARS[pt.id] && <button onClick={() => edit((x) => { x.calendar = undefined; })}>Reset to default</button>}
+    </div>
   );
 }
 

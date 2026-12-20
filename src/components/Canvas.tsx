@@ -11,6 +11,7 @@ import {
 } from "../model";
 import { fmtLen } from "../format";
 import { heatColor, towardSun, type AreaSun, type Shade, type SunPos } from "../sun";
+import { PHASE_SCALE, isGhost, phaseColor, phaseOf } from "../calendar";
 
 export interface View { tx: number; ty: number; s: number } // screen = world * s + t
 
@@ -33,6 +34,7 @@ interface Props {
   shades: Shade[];
   sunPos: SunPos | null; // null = sun overlay off
   areaSun: Map<string, AreaSun> | null;
+  month: number; // 1–12: plants are drawn in their phase for this month
 }
 
 const AREA_FILL: Record<Area["kind"], string> = {
@@ -56,7 +58,7 @@ const WATER_STYLE: Record<WaterLine["kind"], { color: string; w: number; dash?: 
   pipe: { color: "#37474f", w: 3.5 },
 };
 
-export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView, svgRef, shades, sunPos, areaSun }: Props) {
+export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView, svgRef, shades, sunPos, areaSun, month }: Props) {
   const g = store.garden;
   const drag = useRef<Drag | null>(null);
   const pointers = useRef(new Map<number, Pt>());
@@ -348,12 +350,24 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
         {placements.map((p) => {
           const pt = plants.get(p.plantTypeId);
           if (!pt) return null;
-          const r = pt.spreadIn / 2;
+          const full = pt.spreadIn / 2;
+          const ph = phaseOf(p, pt, month);
+          const ghost = isGhost(ph);
+          // keep the full spread visible as a faint ring so spacing still reads; the plant itself is drawn at its size this month
+          const r = ghost ? full : Math.max(full * PHASE_SCALE[ph], 3);
           const w = warnBy.get(p.id);
           const selected = isSel("placement", p.id);
           return (
-            <g key={p.id} onPointerDown={(e) => startMove(e, { kind: "placement", id: p.id })} style={{ cursor: "grab" }}>
-              <circle cx={p.at.x} cy={p.at.y} r={r} fill={pt.color ?? "#66bb6a"} fillOpacity={0.6} stroke="rgba(0,0,0,0.45)" strokeWidth={px} />
+            <g key={p.id} onPointerDown={(e) => startMove(e, { kind: "placement", id: p.id })} style={{ cursor: "grab" }} opacity={ghost ? 0.55 : 1}>
+              {!ghost && r < full && <circle cx={p.at.x} cy={p.at.y} r={full} fill="rgba(255,255,255,0.08)" stroke="rgba(0,0,0,0.25)" strokeWidth={px} strokeDasharray={`${2 * px} ${2 * px}`} />}
+              <circle cx={p.at.x} cy={p.at.y} r={r} fill={ghost ? "transparent" : phaseColor(pt.color, ph)} fillOpacity={0.75}
+                stroke={p.official ? "rgba(0,0,0,0.6)" : "rgba(0,0,0,0.45)"} strokeWidth={(p.official ? 1.6 : 1) * px}
+                strokeDasharray={ghost ? `${3 * px} ${2 * px}` : undefined} />
+              {ph === "bloom" && r * s > 7 && [0, 1, 2, 3, 4].map((i) => {
+                const a = (i / 5) * Math.PI * 2 + 0.6;
+                return <circle key={i} cx={p.at.x + Math.cos(a) * r * 0.6} cy={p.at.y + Math.sin(a) * r * 0.6} r={Math.max(r * 0.16, 1.5 * px)} fill="#fff" fillOpacity={0.55} />;
+              })}
+              {p.official && <circle cx={p.at.x + full * 0.72} cy={p.at.y + full * 0.72} r={Math.max(3.5 * px, full * 0.14)} fill="#2e7d32" stroke="#fff" strokeWidth={px} />}
               {w && <circle cx={p.at.x} cy={p.at.y} r={r + 3 * px} fill="none" stroke={w.kind === "overlap" ? "#fb8c00" : w.severe ? "#e53935" : "#fdd835"}
                 strokeWidth={2.5 * px} strokeDasharray={w.kind === "overlap" ? `${3 * px} ${2 * px}` : undefined} />}
               {selected && <circle cx={p.at.x} cy={p.at.y} r={r + 6 * px} fill="none" stroke={SEL} strokeWidth={2 * px} />}

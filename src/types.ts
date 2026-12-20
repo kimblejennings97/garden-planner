@@ -118,7 +118,28 @@ export interface PlantType {
   climber: boolean;
   sun: "full" | "part" | "shade";
   color?: string;
+  /** Zone 7a timing. Missing = use the built-in default for this plant (see calendar.ts). */
+  calendar?: PlantCalendar;
 }
+
+/** Month numbers are 1–12. Month-level precision only. */
+export interface PlantCalendar {
+  /** Good months to plant / transplant / sow. */
+  plantMonths: number[];
+  /** Annuals: months from planting until bloom / harvest starts. */
+  toBloom: number;
+  /** How many months the bloom / harvest / peak lasts. */
+  bloomFor: number;
+  /** Annuals: killed by the first frost (late Oct in zone 7a). */
+  frostTender?: boolean;
+  /** Perennials: yearly cycle once established. */
+  up?: number; // month it leafs out / emerges
+  bloom?: number; // month bloom starts
+  down?: number; // month it goes dormant
+  evergreen?: boolean;
+}
+
+export type Phase = "not_yet" | "planted" | "young" | "growing" | "bloom" | "fading" | "dormant" | "gone";
 
 export interface Season {
   year: number;
@@ -135,6 +156,14 @@ export interface Placement {
   count?: number;
   result?: Result;
   notes?: string;
+  /** Month it goes in the ground this season. Missing on an established perennial. */
+  plantMonth?: number;
+  /** Optional week of that month (1–4) when month-level isn't precise enough. */
+  plantWeek?: number;
+  /** Manual phase override; missing = work it out from the month. */
+  phase?: Phase;
+  /** Marked "Add to Official Planting Calendar" (otherwise it's a draft idea). */
+  official?: boolean;
 }
 
 export type SelKind = "area" | "structure" | "tree" | "path" | "fence" | "water" | "placement" | "plant";

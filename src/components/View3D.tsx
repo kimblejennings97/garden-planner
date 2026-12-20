@@ -6,6 +6,7 @@ import { Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import type { Area, Garden, Pt, Selection, Structure, Tree, Walkway } from "../types";
 import { areaMetrics, areaPolygon, isActive, plantMap, season, stones } from "../model";
+import { PHASE_SCALE, isGhost, phaseColor, phaseOf } from "../calendar";
 import { bbox, dist, sample } from "../geometry";
 import { heatColor, leafOn, type AreaSun, type SunPos } from "../sun";
 
@@ -14,6 +15,7 @@ const FT = 1 / 12;
 interface Props {
   g: Garden;
   year: number;
+  month: number;
   sel: Selection | null;
   setSel: (s: Selection | null) => void;
   sunPos: SunPos | null; // null = sun overlay off (use a pleasant default light)
@@ -236,7 +238,7 @@ function Labels({ g, year, areaSun }: { g: Garden; year: number; areaSun: Map<st
   );
 }
 
-function Scene({ g, year, sel, setSel, sunPos, sunDate, areaSun, labels }: Props & { labels: boolean }) {
+function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels }: Props & { labels: boolean }) {
   const W = g.lot.width * FT, H = g.lot.depth * FT;
   const plants = plantMap(g);
   const placements = season(g, year)?.placements ?? [];
@@ -303,13 +305,18 @@ function Scene({ g, year, sel, setSel, sunPos, sunDate, areaSun, labels }: Props
       {placements.map((p) => {
         const pt = plants.get(p.plantTypeId);
         if (!pt) return null;
-        const r = (pt.spreadIn / 2) * FT;
-        const hh = Math.max(0.3, (pt.heightIn / 2) * FT);
+        const ph = phaseOf(p, pt, month);
+        const ghost = isGhost(ph);
+        const k = ghost ? 1 : PHASE_SCALE[ph];
+        const r = Math.max(0.15, (pt.spreadIn / 2) * FT * k);
+        const hh = ghost ? 0.05 : Math.max(0.15, (pt.heightIn / 2) * FT * (ph === "dormant" ? 0.25 : k));
         const base = bedTop(areasById.get(p.areaId)) * FT;
+        const selected = isSel("placement", p.id);
         return (
-          <mesh key={p.id} position={[p.at.x * FT, base + hh, p.at.y * FT]} scale={[r, hh, r]} castShadow receiveShadow onClick={pick({ kind: "placement", id: p.id })}>
+          <mesh key={p.id} position={[p.at.x * FT, base + hh, p.at.y * FT]} scale={[r, hh, r]} castShadow={!ghost} receiveShadow onClick={pick({ kind: "placement", id: p.id })}>
             <sphereGeometry args={[1, 16, 12]} />
-            <meshStandardMaterial color={isSel("placement", p.id) ? SEL : pt.color ?? "#66bb6a"} roughness={0.8} />
+            <meshStandardMaterial color={selected ? SEL : ghost ? "#ffffff" : phaseColor(pt.color, ph)} roughness={0.8}
+              transparent={ghost} opacity={ghost ? (selected ? 0.5 : 0.18) : 1} depthWrite={!ghost} />
           </mesh>
         );
       })}

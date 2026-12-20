@@ -9,6 +9,8 @@ import { rectNodes, round1, snapPt } from "./geometry";
 import { exportPng } from "./exportPng";
 import { SunBar, initialSun, parseDay, sunDateOf, type SunState } from "./components/SunBar";
 import { areaSunHours, dayShadows, shadows, sunAt } from "./sun";
+import { MONTHS_LONG } from "./calendar";
+import { CalendarView } from "./components/CalendarView";
 
 // three.js is big: load the 3D view only when it's opened
 const View3D = lazy(() => import("./components/View3D"));
@@ -28,6 +30,10 @@ export default function App() {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [toast, setToast] = useState("");
   const [mode3d, setMode3d] = useState(false);
+  const [showCal, setShowCal] = useState(false);
+  // plants are shown in their phase for this month
+  const [month, setMonth] = useState(() => new Date().getMonth() + 1);
+  const stepMonth = (d: number) => setMonth((m) => ((m - 1 + d + 12) % 12) + 1);
   const glRef = useRef<HTMLCanvasElement | null>(null);
 
   const setSel = useCallback((s: Selection | null) => {
@@ -41,6 +47,8 @@ export default function App() {
   const [sun, setSunRaw] = useState<SunState>(initialSun);
   const setSun = useCallback((fn: (s: SunState) => SunState) => setSunRaw(fn), []);
   const sunDate = useMemo(() => sunDateOf(sun), [sun]);
+  // picking a date on the sun bar moves the plant month with it
+  useEffect(() => { if (sun.on) setMonth(sunDate.getMonth() + 1); }, [sun.on, sun.day]); // eslint-disable-line react-hooks/exhaustive-deps
   const sunPos = useMemo(() => sunAt(g, sunDate), [g.site, sunDate]); // eslint-disable-line react-hooks/exhaustive-deps
   const shades = useMemo(() => (sun.on ? shadows(g, sunPos, sunDate) : []), [sun.on, g, sunPos, sunDate]);
   // the all-day sums are heavier: compute them from a deferred copy so dragging stays smooth
@@ -172,6 +180,13 @@ export default function App() {
             {years.map((y) => <option key={y} value={y}>{y}</option>)}
           </select>
           <button onClick={addYear} title="Add next year">+ Year</button>
+          <span className="monthpick" title="Plants are shown as they look in this month">
+            <button onClick={() => stepMonth(-1)} aria-label="Previous month">‹</button>
+            <select value={month} onChange={(e) => setMonth(Number(e.target.value))} aria-label="Month">
+              {MONTHS_LONG.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+            </select>
+            <button onClick={() => stepMonth(1)} aria-label="Next month">›</button>
+          </span>
           <button onClick={copyForward} title={`Copy perennials from ${year} into ${year + 1}`}>Perennials → {year + 1}</button>
         </div>
         <div className="group">
@@ -187,6 +202,7 @@ export default function App() {
           <button className={mode3d ? "on" : ""} onClick={() => setMode3d((v) => !v)} title="Switch between the 2D plan and the 3D view">{mode3d ? "2D" : "3D"}</button>
           {!mode3d && <button onClick={fit}>Fit</button>}
           <button onClick={() => setShowTable((v) => !v)}>Table</button>
+          <button className={showCal ? "on" : ""} onClick={() => setShowCal((v) => !v)} title="Official Planting Calendar">📅 Calendar</button>
           <button className={sun.on ? "on" : ""} onClick={() => setSun((s) => ({ ...s, on: !s.on, playing: false }))}>☀ Sun</button>
         </div>
         <div className="group">
@@ -205,15 +221,16 @@ export default function App() {
         <div className="stage">
           {mode3d && (
             <Suspense fallback={<div className="loading3d">Loading 3D…</div>}>
-              <View3D g={g} year={year} sel={sel} setSel={setSel} sunPos={sun.on ? sunPos : null} sunDate={sun.on ? sunDate : new Date()} areaSun={areaSun} canvasRef={glRef} />
+              <View3D g={g} year={year} month={month} sel={sel} setSel={setSel} sunPos={sun.on ? sunPos : null} sunDate={sun.on ? sunDate : new Date(year, month - 1, 15, 10)} areaSun={areaSun} canvasRef={glRef} />
             </Suspense>
           )}
           <div className={mode3d ? "hidden2d" : "stage2d"}>
           <Canvas store={store} year={year} sel={sel} setSel={setSel} snap={snapOn ? 6 : 0} warnings={warnings} view={view} setView={setView} svgRef={svgRef}
-            shades={shades} sunPos={sun.on ? sunPos : null} areaSun={areaSun} />
+            shades={shades} sunPos={sun.on ? sunPos : null} areaSun={areaSun} month={month} />
           </div>
           {sun.on && <SunBar g={g} sun={sun} setSun={setSun} pos={sunPos} />}
           {showTable && <AreaTable g={g} year={year} sel={sel} setSel={setSel} onClose={() => setShowTable(false)} areaSun={areaSun} sunDay={sun.day} />}
+          {showCal && <CalendarView store={store} year={year} month={month} setMonth={setMonth} sel={sel} setSel={setSel} onClose={() => setShowCal(false)} />}
           {toast && <div className="toast">{toast}</div>}
           {seedOutdated && (
             <div className="banner">
@@ -223,7 +240,7 @@ export default function App() {
             </div>
           )}
         </div>
-        <Panel store={store} year={year} sel={sel} setSel={setSel} warnings={warnings} tab={tab} setTab={setTab} areaSun={areaSun} sunDay={sunDay} sunDayLabel={sun.day} />
+        <Panel store={store} year={year} month={month} setMonth={setMonth} sel={sel} setSel={setSel} warnings={warnings} tab={tab} setTab={setTab} areaSun={areaSun} sunDay={sunDay} sunDayLabel={sun.day} />
       </main>
     </div>
   );

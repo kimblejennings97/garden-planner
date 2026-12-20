@@ -1,0 +1,126 @@
+import { useState } from "react";
+import type { Placement, PlantType, Selection } from "../types";
+import type { GardenStore } from "../store";
+import { plantMap, season } from "../model";
+import { MONTHS, MONTHS_LONG, bloomMonths, calendarFor, fmtMonths, fmtPlantDate, plantMonthOf } from "../calendar";
+import { PhaseLegend, PhaseStrip } from "./PhaseStrip";
+
+type Row = { p: Placement; pt: PlantType; bed: string; when?: number };
+
+/** The Official Planting Calendar: what to plant each month, and how each official planting runs through the year. */
+export function CalendarView({ store, year, month, setMonth, sel, setSel, onClose }: {
+  store: GardenStore; year: number; month: number; setMonth: (m: number) => void;
+  sel: Selection | null; setSel: (s: Selection) => void; onClose: () => void;
+}) {
+  const g = store.garden;
+  const [drafts, setDrafts] = useState(false);
+  const plants = plantMap(g);
+  const areas = new Map(g.areas.map((a) => [a.id, a]));
+  const all = season(g, year)?.placements ?? [];
+  const official = all.filter((p) => p.official);
+  const shown = drafts ? all : official;
+
+  const rows: Row[] = shown.flatMap((p) => {
+    const pt = plants.get(p.plantTypeId);
+    if (!pt) return [];
+    return [{ p, pt, bed: areas.get(p.areaId)?.code ?? "—", when: plantMonthOf(p, pt) }];
+  }).sort((a, b) => (a.when ?? 0) - (b.when ?? 0) || (a.p.plantWeek ?? 0) - (b.p.plantWeek ?? 0) || a.pt.name.localeCompare(b.pt.name) || a.bed.localeCompare(b.bed, undefined, { numeric: true }));
+
+  // "to do" list: plantings grouped by month, same plant + bed + week merged
+  const byMonth = new Map<number, { key: string; r: Row; n: number }[]>();
+  for (const r of rows) {
+    if (!r.when) continue;
+    const list = byMonth.get(r.when) ?? [];
+    const key = `${r.pt.id}|${r.bed}|${r.p.plantWeek ?? ""}|${r.p.official ? 1 : 0}`;
+    const hit = list.find((x) => x.key === key);
+    if (hit) hit.n += r.p.count ?? 1;
+    else list.push({ key, r, n: r.p.count ?? 1 });
+    byMonth.set(r.when, list);
+  }
+  const established = rows.filter((r) => !r.when);
+  const isSel = (id: string) => sel?.kind === "placement" && sel.id === id;
+  const pick = (p: Placement) => setSel({ kind: "placement", id: p.id });
+
+  const addAll = () => {
+    const n = all.length - official.length;
+    if (!n || !confirm(`Add all ${n} remaining ${year} plantings to the Official Planting Calendar?`)) return;
+    store.commit((gg) => {
+      for (const p of season(gg, year)?.placements ?? []) {
+        if (p.official) continue;
+        const pt = gg.plants.find((x) => x.id === p.plantTypeId);
+        p.official = true;
+        if (pt && !p.plantMonth && !pt.perennial) p.plantMonth = calendarFor(pt).plantMonths[0];
+      }
+    });
+  };
+
+  return (
+    <div className="table-wrap calendar">
+      <div className="table-head">
+        <b>📅 Official Planting Calendar · {year}</b>
+        <span className="muted">{official.length} of {all.length} plantings</span>
+        <span style={{ flex: 1 }} />
+        <label className="check"><input type="checkbox" checked={drafts} onChange={(e) => setDrafts(e.target.checked)} /> Show drafts too</label>
+        {official.length < all.length && <button onClick={addAll}>Add all {year}</button>}
+        <button onClick={onClose}>Close</button>
+      </div>
+      <div className="table-scroll">
+        {!rows.length ? (
+          <p className="empty">
+            Nothing on the official calendar for {year} yet. Click a plant on the map, set when it goes in, then press
+            <b> ＋ Add to Official Planting Calendar</b>. Tick “Show drafts too” to see every planting.
+          </p>
+        ) : (
+          <>
+            <div className="todo">
+              {MONTHS.map((_, i) => {
+                const m = i + 1;
+                const list = byMonth.get(m) ?? [];
+                return (
+                  <div key={m} className={"todo-month" + (m === month ? " now" : "") + (list.length ? "" : " empty")} onClick={() => setMonth(m)}>
+                    <h5>{MONTHS_LONG[i]}</h5>
+                    {list.map(({ key, r, n }) => (
+                      <div key={key} className={"todo-item" + (r.p.official ? "" : " draft") + (isSel(r.p.id) ? " on" : "")}
+                        onClick={(e) => { e.stopPropagation(); pick(r.p); setMonth(m); }}>
+                        <i className="dot" style={{ background: r.pt.color }} />
+                        {r.pt.name}{n > 1 ? ` ×${n}` : ""} <span className="muted">· {r.bed}{r.p.plantWeek ? ` · wk ${r.p.plantWeek}` : ""}</span>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+            {established.length > 0 && (
+              <p className="muted small" style={{ padding: "0 12px" }}>
+                Already established (perennials, no planting needed): {[...new Set(established.map((r) => r.pt.name))].join(", ")}
+              </p>
+            )}
+            <table className="timeline">
+              <thead>
+                <tr>
+                  <th>Plant</th><th>Bed</th><th>Planted</th>
+                  <th className="months">{MONTHS.map((m, i) => (
+                    <span key={m} className={i + 1 === month ? "now" : ""} onClick={() => setMonth(i + 1)}>{m[0]}</span>
+                  ))}</th>
+                  <th>Blooms / harvest</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.p.id} className={(isSel(r.p.id) ? "on" : "") + (r.p.official ? "" : " draft")} onClick={() => pick(r.p)}>
+                    <td><i className="dot" style={{ background: r.pt.color }} />{r.pt.name}{r.p.count && r.p.count > 1 ? ` ×${r.p.count}` : ""}{!r.p.official && <span className="tag">draft</span>}</td>
+                    <td>{r.bed}</td>
+                    <td>{r.when ? fmtPlantDate(r.when, r.p.plantWeek) : <span className="muted">established</span>}</td>
+                    <td><PhaseStrip p={r.p} pt={r.pt} month={month} onMonth={setMonth} compact /></td>
+                    <td>{fmtMonths(bloomMonths(r.p, r.pt))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <PhaseLegend />
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

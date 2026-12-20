@@ -203,3 +203,12 @@ button.official { width: 100%; margin-top: 8px; padding: 8px; background: #2e7d3
 .nowitem .dot { width: 9px; height: 9px; margin-right: 5px; }
 .tag.ok { background: #e8f5e9; color: #1b5e20; }
 .upcoming { margin: 8px 0 0; }
+.modal-back { position: absolute; inset: 0; background: #0004; display: flex; align-items: center; justify-content: center; z-index: 30; }
+.modal { background: #fff; border-radius: 10px; box-shadow: 0 8px 40px #0005; padding: 14px 18px; width: min(520px, 94%); max-height: 90%; overflow: auto; }
+.modal h3 { margin: 0 0 8px; }
+.modal .row { display: grid; grid-template-columns: 90px 1fr; gap: 8px; align-items: center; margin: 6px 0; }
+.modal .steps { padding-left: 20px; margin: 6px 0 10px; line-height: 1.5; }
+.modal-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+button.primary { background: #2e7d32; color: #fff; border-color: #2e7d32; font-weight: 600; }
+button.primary:disabled { opacity: 0.5; }
+.toolbar button.warnbtn { background: #fff3e0; color: #e65100; }

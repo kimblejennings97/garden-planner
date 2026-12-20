@@ -11,6 +11,8 @@ import { SunBar, initialSun, parseDay, sunDateOf, type SunState } from "./compon
 import { areaSunHours, dayShadows, shadows, sunAt } from "./sun";
 import { MONTHS_LONG } from "./calendar";
 import { CalendarView } from "./components/CalendarView";
+import { useSync } from "./sync";
+import { SyncButton, SyncDialog } from "./components/SyncDialog";
 
 // three.js is big: load the 3D view only when it's opened
 const View3D = lazy(() => import("./components/View3D"));
@@ -18,6 +20,8 @@ const View3D = lazy(() => import("./components/View3D"));
 export default function App() {
   const store = useGarden();
   const g = store.garden;
+  const sync = useSync(store);
+  const [showSync, setShowSync] = useState(false);
   const years = g.seasons.map((s) => s.year);
   // open on the latest year that has plantings
   const [year, setYear] = useState(() => Math.max(2026, ...g.seasons.filter((s) => s.placements.length).map((s) => s.year)));
@@ -206,6 +210,7 @@ export default function App() {
           <button className={sun.on ? "on" : ""} onClick={() => setSun((s) => ({ ...s, on: !s.on, playing: false }))}>☀ Sun</button>
         </div>
         <div className="group">
+          <SyncButton sync={sync} onClick={() => setShowSync(true)} />
           <button onClick={exportJson}>Export</button>
           <button onClick={() => fileRef.current?.click()}>Import</button>
           <button onClick={() => {
@@ -233,6 +238,16 @@ export default function App() {
           {showCal && <CalendarView store={store} year={year} month={month} setMonth={setMonth} sel={sel} setSel={setSel} onClose={() => setShowCal(false)}
             onShowPlant={(id) => { setSelRaw({ kind: "plant", id }); setTab("details"); }} />}
           {toast && <div className="toast">{toast}</div>}
+          {sync.status.kind === "conflict" && (
+            <div className="banner">
+              {sync.status.firstTime
+                ? "GitHub already has a saved garden, and this device has its own copy. Which one should both use?"
+                : "This garden was changed on another device while this one had unsynced changes. Which copy should win?"}
+              <button onClick={() => void sync.resolve("cloud")}>Use the GitHub copy</button>
+              <button onClick={() => { if (confirm("Replace the copy on GitHub with this device's garden? (GitHub keeps the old version in its history.)")) void sync.resolve("mine"); }}>Use this device's copy</button>
+            </div>
+          )}
+          {showSync && <SyncDialog sync={sync} onClose={() => setShowSync(false)} />}
           {seedOutdated && (
             <div className="banner">
               The seed data file has been updated (new measurements). Your saved copy is older.

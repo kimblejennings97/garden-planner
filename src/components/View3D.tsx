@@ -315,7 +315,7 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels }
         return (
           <mesh key={p.id} position={[p.at.x * FT, base + hh, p.at.y * FT]} scale={[r, hh, r]} castShadow={!ghost} receiveShadow onClick={pick({ kind: "placement", id: p.id })}>
             <sphereGeometry args={[1, 16, 12]} />
-            <meshStandardMaterial color={selected ? SEL : ghost ? "#ffffff" : phaseColor(pt.color, ph)} roughness={0.8}
+            <meshStandardMaterial color={selected ? SEL : ph === "indoors" ? "#9575cd" : ghost ? "#ffffff" : phaseColor(pt.color, ph)} roughness={0.8}
               transparent={ghost} opacity={ghost ? (selected ? 0.5 : 0.18) : 1} depthWrite={!ghost} />
           </mesh>
         );

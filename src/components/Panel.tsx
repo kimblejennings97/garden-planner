@@ -12,6 +12,7 @@ import { sunClass, sunHoursAt, type AreaSun, type dayShadows } from "../sun";
 import type { Phase, PlantCalendar } from "../types";
 import {
   DEFAULT_CALENDARS, MONTHS, MONTHS_LONG, PHASES, PHASE_LABEL, autoPhase, bloomMonths, calendarFor, fmtMonths, fmtPlantDate,
+  indoorWeeksOf, plantMonthOf, seedable, sowOf, suggestedSow, weeksBetween,
 } from "../calendar";
 import { PhaseStrip } from "./PhaseStrip";
 
@@ -355,27 +356,50 @@ function PlantDetails({ pt, g, edit }: { pt: PlantType; g: Garden; edit: (fn: (p
 const MONTH_OPTS = MONTHS_LONG.map((m, i) => [String(i + 1), m] as [string, string]);
 const WEEK_OPTS = [["", "any week"], ["1", "week 1"], ["2", "week 2"], ["3", "week 3"], ["4", "week 4"]] as [string, string][];
 
-/** When it goes in, what phase it's in, and the Official Planting Calendar switch. */
+/** Seed or bought, when it's sown / planted, what phase it's in, and the Official Planting Calendar switch. */
 function PlantingTime({ p, pt, month, setMonth, edit }: { p: Placement; pt: PlantType; month: number; setMonth: (m: number) => void; edit: (fn: (p: Placement) => void) => void }) {
   const cal = calendarFor(pt);
+  const seed = p.source === "seed";
   const planted = p.plantMonth;
+  const pm = plantMonthOf(p, pt);
   const blooms = bloomMonths(p, pt);
   const offSeason = planted && !cal.plantMonths.includes(planted);
   const auto = autoPhase(p, pt, month);
+  const wk = indoorWeeksOf(pt);
+  const sow = sowOf(p, pt);
+  const suggested = pm ? suggestedSow(pt, { m: pm, w: p.plantWeek }) : undefined;
+  const weeksIn = sow && pm ? weeksBetween(sow, { m: pm, w: p.plantWeek }) : 0;
   const plantOpts: [string, string][] = [
     ["", pt.perennial ? "Established (already growing)" : `Recommended: ${MONTHS_LONG[cal.plantMonths[0] - 1]}`],
     ...MONTH_OPTS,
   ];
+  const sowOpts: [string, string][] = [["", suggested ? `Suggested: ${fmtPlantDate(suggested.m, suggested.w)}` : "Set a plant-out date first"], ...MONTH_OPTS];
   return (
     <div className="plantingtime">
       <h4>Planting time</h4>
-      <Row label="Planted"><Select value={planted ? String(planted) : ""} options={plantOpts}
+      <div className="seg">
+        <button type="button" className={seed ? "" : "on"} onClick={() => edit((x) => { x.source = undefined; x.sowMonth = undefined; x.sowWeek = undefined; })}>🪴 Buy a start</button>
+        <button type="button" className={seed ? "on" : ""} onClick={() => edit((x) => { x.source = "seed"; })}>🌱 Start from seed</button>
+      </div>
+      {seed && !seedable(pt) && <p className="warn soft">{pt.name} is usually grown from a bought plant, bulb or tuber rather than seed.</p>}
+      {seed && (
+        <>
+          <Row label="Sow indoors"><Select value={p.sowMonth ? String(p.sowMonth) : ""} options={sowOpts}
+            onChange={(v) => edit((x) => { x.sowMonth = v ? Number(v) : undefined; if (!v) x.sowWeek = undefined; })} /></Row>
+          {p.sowMonth && <Row label="Week"><Select value={p.sowWeek ? String(p.sowWeek) : ""} options={WEEK_OPTS}
+            onChange={(v) => edit((x) => { x.sowWeek = v ? Number(v) : undefined; })} /></Row>}
+        </>
+      )}
+      <Row label={seed ? "Plant out" : "Buy & plant"}><Select value={planted ? String(planted) : ""} options={plantOpts}
         onChange={(v) => edit((x) => { x.plantMonth = v ? Number(v) : undefined; if (!v) x.plantWeek = undefined; })} /></Row>
       {planted && <Row label="Week"><Select value={p.plantWeek ? String(p.plantWeek) : ""} options={WEEK_OPTS}
         onChange={(v) => edit((x) => { x.plantWeek = v ? Number(v) : undefined; })} /></Row>}
       <p className="muted small">
-        Zone 7a: plant {fmtMonths(cal.plantMonths)}. {blooms.length ? <>Blooms / harvest <b>{fmtMonths(blooms)}</b>.</> : "No bloom expected this year."}
+        Zone 7a: plant out {fmtMonths(cal.plantMonths)}.
+        {seed && (wk === 0 ? " Sow straight outside — no indoor time needed." : ` About ${wk} weeks in the greenhouse from sowing.`)}
+        {" "}{blooms.length ? <>Blooms / harvest <b>{fmtMonths(blooms)}</b>.</> : "No bloom expected this year."}
       </p>
+      {seed && sow && pm && wk > 0 && weeksIn < wk - 1 && <p className="warn soft">Only {Math.max(0, weeksIn)} weeks indoors; {pt.name} usually needs about {wk}.</p>}
       {offSeason && <p className="warn soft">{MONTHS_LONG[planted - 1]} is outside the usual planting window ({fmtMonths(cal.plantMonths)}).</p>}
       <PhaseStrip p={p} pt={pt} month={month} onMonth={setMonth} />
       <Row label={`In ${MONTHS[month - 1]}`}>
@@ -385,13 +409,18 @@ function PlantingTime({ p, pt, month, setMonth, edit }: { p: Placement; pt: Plan
       {p.phase && <p className="muted small">Shown as “{PHASE_LABEL[p.phase]}” whatever month you pick. Set back to Auto to follow the calendar.</p>}
       {p.official ? (
         <div className="official on">
-          <span>✓ On the Official Planting Calendar · {fmtPlantDate(planted ?? (pt.perennial ? undefined : cal.plantMonths[0]), p.plantWeek)}</span>
+          <span>✓ On the Official Planting Calendar · {seed && sow ? `sow ${fmtPlantDate(sow.m, sow.w)}, plant out ` : ""}{fmtPlantDate(pm, p.plantWeek)}</span>
           <button onClick={() => edit((x) => { x.official = undefined; })}>Remove</button>
         </div>
       ) : (
         <button className="official" onClick={() => edit((x) => {
           x.official = true;
-          if (!x.plantMonth && !pt.perennial) x.plantMonth = cal.plantMonths[0]; // pin the recommended month
+          // pin the recommended dates so the official calendar doesn't shift if defaults change
+          if (!x.plantMonth && !pt.perennial) x.plantMonth = cal.plantMonths[0];
+          if (x.source === "seed" && !x.sowMonth && x.plantMonth) {
+            const sw = suggestedSow(pt, { m: x.plantMonth, w: x.plantWeek });
+            x.sowMonth = sw.m; x.sowWeek = sw.w;
+          }
         })}>＋ Add to Official Planting Calendar</button>
       )}
     </div>
@@ -438,6 +467,8 @@ function CalendarEditor({ pt, edit }: { pt: PlantType; edit: (fn: (p: PlantType)
           <Check label="Killed by frost" value={!!c.frostTender} onChange={(v) => set({ frostTender: v || undefined })} />
         </>
       )}
+      <Row label="Weeks indoors from seed"><NumField value={c.indoorWeeks ?? undefined} onCommit={(v) => set({ indoorWeeks: v == null ? undefined : Math.max(0, v) })} /></Row>
+      <p className="muted small">0 = sow straight outside. Blank = usually bought as a plant.</p>
       {custom && DEFAULT_CALENDARS[pt.id] && <button onClick={() => edit((x) => { x.calendar = undefined; })}>Reset to default</button>}
     </div>
   );

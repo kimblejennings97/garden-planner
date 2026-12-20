@@ -360,7 +360,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
           return (
             <g key={p.id} onPointerDown={(e) => startMove(e, { kind: "placement", id: p.id })} style={{ cursor: "grab" }} opacity={ghost ? 0.55 : 1}>
               {!ghost && r < full && <circle cx={p.at.x} cy={p.at.y} r={full} fill="rgba(255,255,255,0.08)" stroke="rgba(0,0,0,0.25)" strokeWidth={px} strokeDasharray={`${2 * px} ${2 * px}`} />}
-              <circle cx={p.at.x} cy={p.at.y} r={r} fill={ghost ? "transparent" : phaseColor(pt.color, ph)} fillOpacity={0.75}
+              <circle cx={p.at.x} cy={p.at.y} r={r} fill={ph === "indoors" ? "#b39ddb" : ghost ? "transparent" : phaseColor(pt.color, ph)} fillOpacity={0.75}
                 stroke={p.official ? "rgba(0,0,0,0.6)" : "rgba(0,0,0,0.45)"} strokeWidth={(p.official ? 1.6 : 1) * px}
                 strokeDasharray={ghost ? `${3 * px} ${2 * px}` : undefined} />
               {ph === "bloom" && r * s > 7 && [0, 1, 2, 3, 4].map((i) => {

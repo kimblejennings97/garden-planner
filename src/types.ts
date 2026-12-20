@@ -132,6 +132,8 @@ export interface PlantCalendar {
   bloomFor: number;
   /** Annuals: killed by the first frost (late Oct in zone 7a). */
   frostTender?: boolean;
+  /** Weeks from sowing in the indoor greenhouse (grow lights + heat mats) until ready to plant out. 0 = sow straight outside. */
+  indoorWeeks?: number;
   /** Perennials: yearly cycle once established. */
   up?: number; // month it leafs out / emerges
   bloom?: number; // month bloom starts
@@ -139,7 +141,9 @@ export interface PlantCalendar {
   evergreen?: boolean;
 }
 
-export type Phase = "not_yet" | "planted" | "young" | "growing" | "bloom" | "fading" | "dormant" | "gone";
+export type PlantSource = "seed" | "start";
+
+export type Phase = "not_yet" | "indoors" | "planted" | "young" | "growing" | "bloom" | "fading" | "dormant" | "gone";
 
 export interface Season {
   year: number;
@@ -156,7 +160,12 @@ export interface Placement {
   count?: number;
   result?: Result;
   notes?: string;
-  /** Month it goes in the ground this season. Missing on an established perennial. */
+  /** "seed" = started from seed in the indoor greenhouse; "start" = bought as a plant. Missing = bought. */
+  source?: PlantSource;
+  /** Seed only: month (and optional week 1–4) it's sown indoors. Missing = worked out from the plant date. */
+  sowMonth?: number;
+  sowWeek?: number;
+  /** Month it goes in the ground this season (seed: planted out; start: bought + planted). Missing on an established perennial. */
   plantMonth?: number;
   /** Optional week of that month (1–4) when month-level isn't precise enough. */
   plantWeek?: number;

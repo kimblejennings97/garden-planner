@@ -178,3 +178,11 @@ button.official { width: 100%; margin-top: 8px; padding: 8px; background: #2e7d3
 .timeline th.months span { text-align: center; cursor: pointer; border-radius: 3px; }
 .timeline th.months span.now { background: #1e88e5; color: #fff; }
 .calendar .dot { width: 9px; height: 9px; margin-right: 5px; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin-bottom: 8px; border: 1px solid #c8cfbb; border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 6px 4px; background: #fff; cursor: pointer; font-size: 12px; }
+.seg button.on { background: #2e7d32; color: #fff; font-weight: 600; }
+.todo-group { margin-bottom: 4px; }
+.todo-task { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: #666; margin-top: 2px; }
+.todo-group.sow .todo-task { color: #6a4fb0; }
+.todo-group.plant_out .todo-task, .todo-group.buy .todo-task { color: #2e7d32; }
+.sowdate { color: #6a4fb0; }

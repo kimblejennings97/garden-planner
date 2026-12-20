@@ -26,7 +26,7 @@ export function PhaseStrip({ p, pt, month, onMonth, compact }: {
 export function PhaseLegend() {
   return (
     <div className="phaselegend">
-      {(["planted", "young", "growing", "bloom", "fading", "dormant"] as const).map((ph) => (
+      {(["indoors", "planted", "young", "growing", "bloom", "fading", "dormant"] as const).map((ph) => (
         <span key={ph}><i style={{ background: PHASE_COLOR[ph] }} />{PHASE_LABEL[ph]}</span>
       ))}
     </div>

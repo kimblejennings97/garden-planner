@@ -1,12 +1,14 @@
 // 3D view of the same garden data. Units in the scene are FEET; the lot centre sits at the origin.
 // Lot x (east) -> world X, lot y (south) -> world Z, height -> world Y.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Canvas, type ThreeEvent } from "@react-three/fiber";
+import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import type { Area, Garden, Pt, Selection, Structure, Tree, Walkway } from "../types";
-import { areaMetrics, areaPolygon, isActive, plantMap, season, stones } from "../model";
-import { PHASE_SCALE, isGhost, phaseColor, phaseOf } from "../calendar";
+import { areaMetrics, areaPolygon, isActive, plantMap, season, selPoints, stones } from "../model";
+import { phaseOf } from "../calendar";
+import { buildPlant, buildTreeCrown } from "../plants3d";
+import type { Phase, Placement, PlantType } from "../types";
 import { bbox, dist, sample } from "../geometry";
 import { heatColor, leafOn, type AreaSun, type SunPos } from "../sun";
 
@@ -170,21 +172,37 @@ function WalkMesh({ w, selected, onClick }: { w: Walkway; selected: boolean; onC
 }
 
 function TreeMesh({ t, leaves, selected, onClick }: { t: Tree; leaves: boolean; selected: boolean; onClick: (e: ThreeEvent<MouseEvent>) => void }) {
-  const base = t.canopyHeight * 0.3;
-  const rv = (t.canopyHeight - base) / 2;
+  const y0 = t.canopyHeight * 0.3 * FT, y1 = t.canopyHeight * FT;
   const R = t.canopyRadius * FT;
   const trunkR = Math.max(0.35, R / 18);
   const inLeaf = !t.deciduous || leaves;
+  const crown = useMemo(() => buildTreeCrown(R, y0, y1, inLeaf, t.id), [R, y0, y1, inLeaf, t.id]);
+  useEffect(() => () => crown?.dispose(), [crown]);
+  const mat = useRef<THREE.MeshStandardMaterial>(null);
+  // fade the crown when you're looking at something underneath it
+  useFrame(({ controls }) => {
+    const c = controls as unknown as { target: THREE.Vector3 } | null;
+    if (!mat.current || !c) return;
+    const dx = c.target.x - t.trunk.x * FT, dz = c.target.z - t.trunk.y * FT;
+    const under = Math.hypot(dx, dz) < R * 0.95;
+    const want = under ? 0.22 : 1;
+    const m = mat.current;
+    m.opacity += (want - m.opacity) * 0.15;
+    const see = m.opacity < 0.98;
+    if (m.transparent !== see) { m.transparent = see; m.depthWrite = !see; m.needsUpdate = true; }
+  });
+  const trunkH = y0 + (y1 - y0) * 0.3;
   return (
     <group position={[t.trunk.x * FT, 0, t.trunk.y * FT]} onClick={onClick}>
-      <mesh position={[0, (base + rv) * FT / 2, 0]} castShadow>
-        <cylinderGeometry args={[trunkR * 0.6, trunkR, (base + rv) * FT, 10]} />
-        <meshStandardMaterial color={selected ? SEL : "#5d4537"} />
+      <mesh position={[0, trunkH / 2, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[trunkR * 0.6, trunkR, trunkH, 10]} />
+        <meshStandardMaterial color={selected ? SEL : "#5d4537"} roughness={1} />
       </mesh>
-      <mesh position={[0, (base + rv) * FT, 0]} scale={[R, rv * FT, R]} castShadow={inLeaf}>
-        <sphereGeometry args={[1, 24, 16]} />
-        <meshStandardMaterial color={selected ? SEL : inLeaf ? "#4d7a35" : "#8a7a6a"} transparent opacity={inLeaf ? 0.92 : 0.18} roughness={1} depthWrite={inLeaf} />
-      </mesh>
+      {crown && (
+        <mesh geometry={crown} castShadow receiveShadow>
+          <meshStandardMaterial ref={mat} vertexColors roughness={0.95} emissive={selected ? SEL : "#000000"} emissiveIntensity={selected ? 0.4 : 0} />
+        </mesh>
+      )}
     </group>
   );
 }
@@ -218,6 +236,33 @@ function TextSprite({ text, position }: { text: string; position: [number, numbe
   );
 }
 
+/** One plant: a procedural model for its phase, or a faint marker when it isn't in the ground. */
+function PlantMesh({ p, pt, phase, base, selected, onClick }: {
+  p: Placement; pt: PlantType; phase: Phase; base: number; selected: boolean; onClick: (e: ThreeEvent<MouseEvent>) => void;
+}) {
+  const geo = useMemo(() => buildPlant(pt, { phase, seed: p.id, count: p.count }),
+    [pt.id, pt.spreadIn, pt.heightIn, pt.color, phase, p.id, p.count]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => geo?.dispose(), [geo]);
+  const pos: [number, number, number] = [p.at.x * FT, base, p.at.y * FT];
+  const r = Math.max(0.15, pt.spreadIn / 24);
+  if (!geo) {
+    return (
+      <mesh position={[pos[0], base + 0.05, pos[2]]} scale={[r, 0.05, r]} onClick={onClick}>
+        <sphereGeometry args={[1, 16, 8]} />
+        <meshStandardMaterial color={selected ? SEL : phase === "indoors" ? "#9575cd" : "#ffffff"} transparent opacity={selected ? 0.6 : 0.25} depthWrite={false} />
+      </mesh>
+    );
+  }
+  return (
+    <group position={pos}>
+      <mesh geometry={geo} castShadow receiveShadow onClick={onClick}>
+        <meshStandardMaterial vertexColors side={THREE.DoubleSide} roughness={0.8} metalness={0}
+          emissive={selected ? SEL : "#000000"} emissiveIntensity={selected ? 0.45 : 0} />
+      </mesh>
+    </group>
+  );
+}
+
 function Labels({ g, year, areaSun }: { g: Garden; year: number; areaSun: Map<string, AreaSun> | null }) {
   const plants = plantMap(g);
   const tallest = new Map<string, number>();
@@ -238,7 +283,33 @@ function Labels({ g, year, areaSun }: { g: Garden; year: number; areaSun: Map<st
   );
 }
 
-function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels }: Props & { labels: boolean }) {
+/** Flies the camera to the selection when `focus` changes (keeps the current viewing direction). */
+function FocusRig({ g, year, sel, focus }: { g: Garden; year: number; sel: Selection | null; focus: number }) {
+  const { camera, controls } = useThree() as unknown as { camera: THREE.PerspectiveCamera; controls: { target: THREE.Vector3; update: () => void } | null };
+  const goal = useRef<{ t: THREE.Vector3; c: THREE.Vector3 } | null>(null);
+  useEffect(() => {
+    if (!focus || !sel || !controls) return;
+    const pts = selPoints(g, sel, year);
+    if (!pts.length) return;
+    const b = bbox(pts);
+    const t = new THREE.Vector3(((b.minX + b.maxX) / 2) * FT, 1, ((b.minY + b.maxY) / 2) * FT);
+    const size = Math.max(b.w * FT, b.h * FT, 4);
+    const dir = camera.position.clone().sub(controls.target).normalize();
+    if (dir.y < 0.5) { dir.y = 0.5; dir.normalize(); }
+    goal.current = { t, c: t.clone().add(dir.multiplyScalar(Math.min(120, size * 1.6 + 6))) };
+  }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
+  useFrame(() => {
+    const gl = goal.current;
+    if (!gl || !controls) return;
+    controls.target.lerp(gl.t, 0.15);
+    camera.position.lerp(gl.c, 0.15);
+    controls.update();
+    if (camera.position.distanceTo(gl.c) < 0.05) goal.current = null;
+  });
+  return null;
+}
+
+function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, focus }: Props & { labels: boolean; focus: number }) {
   const W = g.lot.width * FT, H = g.lot.depth * FT;
   const plants = plantMap(g);
   const placements = season(g, year)?.placements ?? [];
@@ -305,20 +376,9 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels }
       {placements.map((p) => {
         const pt = plants.get(p.plantTypeId);
         if (!pt) return null;
-        const ph = phaseOf(p, pt, month);
-        const ghost = isGhost(ph);
-        const k = ghost ? 1 : PHASE_SCALE[ph];
-        const r = Math.max(0.15, (pt.spreadIn / 2) * FT * k);
-        const hh = ghost ? 0.05 : Math.max(0.15, (pt.heightIn / 2) * FT * (ph === "dormant" ? 0.25 : k));
         const base = bedTop(areasById.get(p.areaId)) * FT;
-        const selected = isSel("placement", p.id);
-        return (
-          <mesh key={p.id} position={[p.at.x * FT, base + hh, p.at.y * FT]} scale={[r, hh, r]} castShadow={!ghost} receiveShadow onClick={pick({ kind: "placement", id: p.id })}>
-            <sphereGeometry args={[1, 16, 12]} />
-            <meshStandardMaterial color={selected ? SEL : ph === "indoors" ? "#9575cd" : ghost ? "#ffffff" : phaseColor(pt.color, ph)} roughness={0.8}
-              transparent={ghost} opacity={ghost ? (selected ? 0.5 : 0.18) : 1} depthWrite={!ghost} />
-          </mesh>
-        );
+        return <PlantMesh key={p.id} p={p} pt={pt} phase={phaseOf(p, pt, month)} base={base}
+          selected={isSel("placement", p.id)} onClick={pick({ kind: "placement", id: p.id })} />;
       })}
       {g.trees.map((t) => (
         <TreeMesh key={t.id} t={t} leaves={leaves} selected={isSel("tree", t.id)} onClick={pick({ kind: "tree", id: t.id })} />
@@ -328,7 +388,8 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels }
       ))}
       {labels && <Labels g={g} year={year} areaSun={areaSun} />}
 
-      <OrbitControls target={[W / 2, 0, H / 2]} maxPolarAngle={Math.PI / 2 - 0.03} minDistance={8} maxDistance={400} enableDamping />
+      <OrbitControls makeDefault target={[W / 2, 0, H / 2]} maxPolarAngle={Math.PI / 2 - 0.03} minDistance={3} maxDistance={400} enableDamping />
+      <FocusRig g={g} year={year} sel={sel} focus={focus} />
     </>
   );
 }
@@ -336,6 +397,7 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels }
 export default function View3D(props: Props) {
   const { g, canvasRef, setSel } = props;
   const [labels, setLabels] = useState(true);
+  const [focus, setFocus] = useState(0);
   const W = g.lot.width * FT, H = g.lot.depth * FT;
   return (
     <div className="view3d">
@@ -343,10 +405,11 @@ export default function View3D(props: Props) {
         gl={{ preserveDrawingBuffer: true, antialias: true }}
         onCreated={({ gl }) => { canvasRef.current = gl.domElement; }}
         onPointerMissed={() => setSel(null)}>
-        <Scene {...props} labels={labels} />
+        <Scene {...props} labels={labels} focus={focus} />
       </Canvas>
       <div className="view3d-hud">
         <label className="check"><input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} /> Labels</label>
+        <button disabled={!props.sel} onClick={() => setFocus((n) => n + 1)} title="Fly the camera to the selected bed, plant or tree">🔍 Zoom to selected</button>
         <span className="muted small">Drag to orbit · right-drag to pan · scroll to zoom · click to select</span>
       </div>
     </div>

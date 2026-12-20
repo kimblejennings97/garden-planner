@@ -9,30 +9,8 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Phase, PlantType } from "./types";
 
-export type Form = "bush" | "vine" | "sprawl" | "bulb" | "stalk" | "mound" | "shrub" | "tree";
-
-/** Shape family per plant id. Anything not listed is guessed from its size / climber flag. */
-const FORMS: Record<string, Form> = {
-  tomato: "bush", jalapeno: "bush", serrano: "bush", ghost_pepper: "bush", bell_purple: "bush", basil: "bush",
-  pole_bean: "vine", hyacinth_bean: "vine", cucumber: "vine", bottle_gourd: "vine", malabar_spinach: "vine", moonflower: "vine", morning_glory: "vine",
-  pumpkin: "sprawl", spaghetti_squash: "sprawl", patty_pan: "sprawl", sweet_potato_vine: "sprawl", strawberry: "mound",
-  lily: "bulb", tulip: "bulb", daffodil: "bulb", crocus: "bulb",
-  sunflower: "stalk", hollyhock: "stalk", canna: "stalk", canna_yellow: "stalk", dahlia: "stalk",
-  marigold: "mound", lettuce: "mound", radish: "mound", coleus: "mound", purple_shamrock: "mound", red_clover: "mound",
-  mixed_flowers: "mound", wildflower_mix: "mound", black_eyed_susan: "mound", balloon_flower: "mound", milkweed: "mound",
-  spider_plant: "mound", bee_balm: "mound", dill: "mound", snapdragon: "mound",
-  nandina: "shrub", rose_mallow: "shrub", shrub_clump: "shrub",
-  crape_myrtle: "tree", redbud: "tree",
-};
-export function formOf(pt: PlantType): Form {
-  if (FORMS[pt.id]) return FORMS[pt.id];
-  if (pt.climber) return "vine";
-  if (pt.heightIn >= 120) return "tree";
-  if (pt.perennial && pt.heightIn >= 48 && pt.spreadIn >= 36) return "shrub";
-  if (pt.heightIn >= 48) return "stalk";
-  if (pt.spreadIn > pt.heightIn * 2) return "sprawl";
-  return "mound";
-}
+import { formOf, type Form } from "./forms";
+export { formOf, type Form };
 
 type LeafShape = "lobed" | "ovate" | "lance" | "strap" | "heart" | "round" | "petal" | "ray" | "thread" | "tri" | "paddle" | "grass" | "recurve" | "eye";
 
@@ -54,7 +32,7 @@ const COMPOUND: Record<string, { n: number; shape: LeafShape }> = {
 };
 /** Leaf colour per plant when it isn't plain garden green. [main, second (edges / stripes)] */
 const LEAF_COLORS: Record<string, [string, string?]> = {
-  coleus: ["#7a1f4f", "#9ccc3c"], purple_shamrock: ["#4a1a5c", "#7b3f8c"], sweet_potato_vine: ["#a5d23a"],
+  coleus: ["#7a1f4f", "#9ccc3c"], purple_shamrock: ["#4a1a5c", "#7b3f8c"], sweet_potato_vine: ["#94c22c"],
   basil: ["#4f9a2f"], lettuce: ["#8cc63f", "#c8e67a"], dill: ["#7fa34a"], spider_plant: ["#5f9a3a", "#eef3d6"],
   crocus: ["#3f6b2f", "#d9e4c8"], tulip: ["#6f8f62"], daffodil: ["#5f8a55"], canna: ["#4f7a3a"], canna_yellow: ["#5a8c3c"],
   nandina: ["#4d6e2f"], malabar_spinach: ["#2f6b2a"], redbud: ["#5a8a3a"], hollyhock: ["#4f7f35"],
@@ -385,7 +363,34 @@ function panicle(k: Kit, col: () => THREE.Color, at: V3, h: number, r: number) {
  * `axis`, its centre line is `c` from the plant, half-width `r`, top at `rise`.
  */
 export interface ArchSupport { axis: "x" | "z"; c: number; r: number; rise: number }
-export interface PlantLook { phase: Phase; seed: string; count?: number; month?: number; arch?: ArchSupport }
+/** A pot the plant grows in: its rim (centre offset from the plant, radius) and how far down its side a stem can hang (feet). */
+export interface PotRim { cx: number; cz: number; r: number; drop: number }
+export interface PlantLook { phase: Phase; seed: string; count?: number; month?: number; arch?: ArchSupport; single?: boolean; pot?: PotRim }
+
+/**
+ * A drift of `spots.length` plants (offsets in feet). Up to six are built for real; the rest are
+ * those, turned and resized a little, so a big drift stays cheap but no two neighbours match.
+ */
+export function buildCluster(pt: PlantType, look: PlantLook, spots: { x: number; z: number }[]): THREE.BufferGeometry | null {
+  const variants: THREE.BufferGeometry[] = [];
+  for (let v = 0; v < Math.min(6, spots.length); v++) {
+    const g = buildPlant(pt, { ...look, seed: look.seed + "#" + v, count: undefined, single: true });
+    if (g) variants.push(g);
+  }
+  if (!variants.length) return null;
+  const r = rng(look.seed + "drift");
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  const parts = spots.map((s, i) => {
+    const g = variants[i % variants.length].clone();
+    const k = 0.85 + r() * 0.3; // plants in a drift are never all the same size
+    m.compose(pos.set(s.x, 0, s.z), q.setFromAxisAngle(up, r() * 6.283), sc.set(k, 0.88 + r() * 0.24, k));
+    return g.applyMatrix4(m);
+  });
+  const out = mergeGeometries(parts, false);
+  parts.forEach((g) => g.dispose());
+  variants.forEach((g) => g.dispose());
+  return out;
+}
 type LeafFn = (at: V3, yaw: number, pitch: number, len: number, width?: number) => void;
 
 /** Build a merged plant geometry for one placement in one phase. Returns null when nothing shows. */
@@ -493,9 +498,20 @@ export function buildPlant(pt: PlantType, look: PlantLook): THREE.BufferGeometry
         const len = R * k.u(0.7, 1);
         const steps = Math.max(2, Math.round(len / 0.45));
         let prev: V3 = [0, 0.04, 0];
+        const pot = look.pot;
         for (let i = 1; i <= steps; i++) {
           const t = i / steps, aa = a + Math.sin(t * 3) * 0.3;
           const p: V3 = [Math.cos(aa) * len * t, 0.05, Math.sin(aa) * len * t];
+          if (pot) { // past the rim the runner spills over and hangs down the side of the pot
+            const over = Math.hypot(p[0] - pot.cx, p[2] - pot.cz) - pot.r;
+            if (over > 0) {
+              const dx = (p[0] - pot.cx) / (over + pot.r), dz = (p[2] - pot.cz) / (over + pot.r);
+              const hang = Math.min(pot.drop * 0.8, over * 1.5);
+              const out2 = Math.min(over, 0.15 + over * 0.15); // stays close to the pot's side
+              p[0] = pot.cx + dx * (pot.r + out2); p[2] = pot.cz + dz * (pot.r + out2);
+              p[1] = 0.08 - hang;
+            } else p[1] = 0.08;
+          }
           k.stem(STEMC, prev, p, 0.022);
           if (pt.id === "sweet_potato_vine") leaf(p, out(aa) + k.u(-1.2, 1.2), k.u(-0.4, 0.2) + droop, big * 0.7);
           else { // squash: leaves held up on tall hollow petioles
@@ -512,7 +528,8 @@ export function buildPlant(pt: PlantType, look: PlantLook): THREE.BufferGeometry
     }
     case "bulb": {
       // a bulb "spot" is drawn as a small group of stems
-      const clumps = Math.min(Math.max(look.count ?? 1, 3), 7);
+      // one bulb in a drift is one plant; a lone "spot" is drawn as a little clump
+      const clumps = look.single ? 1 : Math.min(Math.max(look.count ?? 1, 3), 7);
       for (let c = 0; c < clumps; c++) {
         const ca = k.u(0, 6.28), cd = clumps > 1 ? k.u(0.2, 1) * Math.max(fullR, 0.3) * 0.8 : 0;
         const o: V3 = [Math.cos(ca) * cd, 0, Math.sin(ca) * cd];

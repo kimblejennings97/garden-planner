@@ -8,12 +8,13 @@ import seed from "../data/garden-2026.json";
 import type { Garden, Phase, PlantType } from "../types";
 import { buildPlant } from "../plants3d";
 import { PHASE_LABEL } from "../calendar";
-import { PLANT_WIND, WindClock } from "./View3D";
+import { windShader, WindClock } from "./View3D";
 
 const PHASES: Phase[] = ["planted", "young", "growing", "bloom", "fading", "dormant"];
 
 function Specimen({ pt, phase, winter, x, z }: { pt: PlantType; phase: Phase; winter: boolean; x: number; z: number }) {
   const geo = useMemo(() => buildPlant(pt, { phase, seed: pt.id, count: 3, month: winter ? 12 : 7 }), [pt, phase, winter]);
+  const wind = useMemo(() => windShader(pt.heightIn / 12), [pt]);
   return (
     <group position={[x, 0, z]}>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]} receiveShadow>
@@ -22,7 +23,7 @@ function Specimen({ pt, phase, winter, x, z }: { pt: PlantType; phase: Phase; wi
       </mesh>
       {geo && (
         <mesh geometry={geo} castShadow receiveShadow>
-          <meshStandardMaterial vertexColors side={THREE.DoubleSide} roughness={0.72} {...PLANT_WIND} />
+          <meshStandardMaterial vertexColors side={THREE.DoubleSide} roughness={0.72} {...wind} />
         </mesh>
       )}
     </group>

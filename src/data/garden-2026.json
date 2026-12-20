@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "seedRevision": 13,
+  "seedRevision": 14,
   "name": "Springdale yard",
   "site": {
     "place": "Springdale, AR",
@@ -483,47 +483,6 @@
         {
           "x": 259.1,
           "y": 255.4
-        }
-      ],
-      "estimated": true
-    },
-    {
-      "id": "pole",
-      "kind": "other",
-      "label": "Utility pole",
-      "heightIn": 420,
-      "outline": [
-        {
-          "x": 19.5,
-          "y": 562.3
-        },
-        {
-          "x": 16.3,
-          "y": 565.5
-        },
-        {
-          "x": 11.7,
-          "y": 565.5
-        },
-        {
-          "x": 8.5,
-          "y": 562.3
-        },
-        {
-          "x": 8.5,
-          "y": 557.7
-        },
-        {
-          "x": 11.7,
-          "y": 554.5
-        },
-        {
-          "x": 16.3,
-          "y": 554.5
-        },
-        {
-          "x": 19.5,
-          "y": 557.7
         }
       ],
       "estimated": true
@@ -1442,6 +1401,148 @@
       "activeFrom": 2027,
       "notes": "Draft. Left end stays at the porch; right end runs ~9.5 ft past today's bed along the driveway edge. Drag the curve to taste.",
       "surface": "mulch"
+    },
+    {
+      "id": "pot_mallow",
+      "code": "P",
+      "name": "Rose mallow pot",
+      "kind": "pot",
+      "shape": [
+        {
+          "p": {
+            "x": 678.8,
+            "y": 14
+          },
+          "in": {
+            "x": 673.3,
+            "y": 14
+          },
+          "out": {
+            "x": 684.3,
+            "y": 14
+          }
+        },
+        {
+          "p": {
+            "x": 688.8,
+            "y": 24
+          },
+          "in": {
+            "x": 688.8,
+            "y": 18.5
+          },
+          "out": {
+            "x": 688.8,
+            "y": 29.5
+          }
+        },
+        {
+          "p": {
+            "x": 678.8,
+            "y": 34
+          },
+          "in": {
+            "x": 684.3,
+            "y": 34
+          },
+          "out": {
+            "x": 673.3,
+            "y": 34
+          }
+        },
+        {
+          "p": {
+            "x": 668.8,
+            "y": 24
+          },
+          "in": {
+            "x": 668.8,
+            "y": 29.5
+          },
+          "out": {
+            "x": 668.8,
+            "y": 18.5
+          }
+        }
+      ],
+      "raisedHeightIn": 16,
+      "pot": {
+        "shape": "round",
+        "sizeIn": 20,
+        "color": "#b5653f"
+      },
+      "location": "Along the north fence"
+    },
+    {
+      "id": "pot_mixed",
+      "code": "P",
+      "name": "Mixed flower pot",
+      "kind": "pot",
+      "shape": [
+        {
+          "p": {
+            "x": 851.3,
+            "y": 16
+          },
+          "in": {
+            "x": 846.9,
+            "y": 16
+          },
+          "out": {
+            "x": 855.7,
+            "y": 16
+          }
+        },
+        {
+          "p": {
+            "x": 859.3,
+            "y": 24
+          },
+          "in": {
+            "x": 859.3,
+            "y": 19.6
+          },
+          "out": {
+            "x": 859.3,
+            "y": 28.4
+          }
+        },
+        {
+          "p": {
+            "x": 851.3,
+            "y": 32
+          },
+          "in": {
+            "x": 855.7,
+            "y": 32
+          },
+          "out": {
+            "x": 846.9,
+            "y": 32
+          }
+        },
+        {
+          "p": {
+            "x": 843.3,
+            "y": 24
+          },
+          "in": {
+            "x": 843.3,
+            "y": 28.4
+          },
+          "out": {
+            "x": 843.3,
+            "y": 19.6
+          }
+        }
+      ],
+      "raisedHeightIn": 13,
+      "pot": {
+        "shape": "round",
+        "sizeIn": 16,
+        "color": "#4f6d7a"
+      },
+      "location": "Along the north fence"
     }
   ],
   "paths": [
@@ -1777,7 +1878,7 @@
     },
     {
       "id": "mixed_flowers",
-      "name": "Mixed flowers (pot)",
+      "name": "Mixed flowers",
       "family": "Mixed",
       "spreadIn": 18,
       "heightIn": 18,
@@ -1843,7 +1944,7 @@
     },
     {
       "id": "rose_mallow",
-      "name": "Rose mallow (pot)",
+      "name": "Rose mallow",
       "family": "Malvaceae",
       "spreadIn": 36,
       "heightIn": 48,
@@ -2493,7 +2594,7 @@
         {
           "id": "p41",
           "plantTypeId": "rose_mallow",
-          "areaId": "a6",
+          "areaId": "pot_mallow",
           "at": {
             "x": 678.8,
             "y": 24
@@ -2523,7 +2624,7 @@
         {
           "id": "p44",
           "plantTypeId": "mixed_flowers",
-          "areaId": "a6",
+          "areaId": "pot_mixed",
           "at": {
             "x": 851.3,
             "y": 24

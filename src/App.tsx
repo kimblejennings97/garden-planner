@@ -2,9 +2,10 @@ import { Suspense, lazy, useCallback, useDeferredValue, useEffect, useMemo, useR
 import { Canvas, type View } from "./components/Canvas";
 import { Panel, type Tab } from "./components/Panel";
 import { AreaTable } from "./components/AreaTable";
-import { seedGarden, useGarden } from "./store";
+import { seedGarden, patchedOnLoad, useGarden } from "./store";
+import { migrate, PATCH_BASE } from "./migrations";
 import type { Garden, Selection } from "./types";
-import { checks, copyPerennialsForward, deleteSel, duplicateSel, ensureSeason, selNodes, setSelNodes, uid } from "./model";
+import { checks, copyPerennialsForward, deleteSel, duplicateSel, ensureSeason, selNodes, setSelNodes, uid, potShape, POT_COLORS } from "./model";
 import { rectNodes, round1, snapPt } from "./geometry";
 import { exportPng } from "./exportPng";
 import { SunBar, initialSun, parseDay, sunDateOf, type SunState } from "./components/SunBar";
@@ -61,7 +62,9 @@ export default function App() {
   const areaSun = useMemo(() => (sunDay ? areaSunHours(gLazy, year, sunDay) : null), [sunDay, gLazy, year]);
 
   const seedRev = seedGarden().seedRevision ?? 0;
-  const seedOutdated = (g.seedRevision ?? 0) < seedRev;
+  // only gardens from before data updates were patches need the old replace-everything banner
+  const seedOutdated = (g.seedRevision ?? 0) < Math.min(seedRev, PATCH_BASE);
+  useEffect(() => { if (patchedOnLoad.length) { flash("Updated: " + patchedOnLoad.join("; ")); patchedOnLoad.length = 0; } }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fit = useCallback(() => {
     const el = svgRef.current;
@@ -116,6 +119,15 @@ export default function App() {
     });
     setSel({ kind: "area", id }); setTab("details");
   };
+  const addPot = () => {
+    const c = viewCenter();
+    const id = uid("pot");
+    store.commit((gg) => {
+      const n = gg.areas.filter((a) => a.kind === "pot").length + 1;
+      gg.areas.push({ id, code: "P" + n, name: "Pot " + n, kind: "pot", shape: potShape(c, "round", 16), raisedHeightIn: 14, pot: { shape: "round", sizeIn: 16, color: POT_COLORS[0][0] }, activeFrom: year });
+    });
+    setSel({ kind: "area", id }); setTab("details");
+  };
   const addPath = () => {
     const c = viewCenter();
     const id = uid("w");
@@ -166,6 +178,7 @@ export default function App() {
     try {
       const data = JSON.parse(await f.text()) as Garden;
       if (!data.lot || !Array.isArray(data.areas) || !Array.isArray(data.seasons)) throw new Error("Not a garden file");
+      migrate(data);
       store.replace(data);
       setSel(null);
       if (data.seasons.length) setYear(Math.max(...data.seasons.map((s) => s.year)));
@@ -195,6 +208,7 @@ export default function App() {
         </div>
         <div className="group">
           <button onClick={addBed}>+ Bed</button>
+          <button onClick={addPot} title="A pot you can plant in: set its size and colour">+ Pot</button>
           <button onClick={addPath}>+ Stone path</button>
           <button onClick={addTree}>+ Tree</button>
           <button onClick={addWater}>+ Water line</button>
@@ -250,7 +264,7 @@ export default function App() {
           {showSync && <SyncDialog sync={sync} onClose={() => setShowSync(false)} />}
           {seedOutdated && (
             <div className="banner">
-              The seed data file has been updated (new measurements). Your saved copy is older.
+              Your saved garden is from before updates could be merged in. Load the current version (replaces your copy), or keep yours as it is.
               <button onClick={() => { store.replace(seedGarden()); setSel(null); flash("Loaded the updated seed data"); }}>Load update</button>
               <button onClick={() => store.commit((gg) => { gg.seedRevision = seedRev; })}>Keep mine</button>
             </div>

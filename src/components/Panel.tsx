@@ -3,7 +3,7 @@ import type { Area, Fence, Garden, PathNode, Placement, WaterLine, PlantType, Re
 import type { GardenStore } from "../store";
 import {
   areaMetrics, deleteSel, duplicateSel, isActive, newPlantType, pathLength, plantMap, resizeSel, rotateSel, season,
-  selNodes, selPoints, setSelNodes, stones, transformSel, type Warning,
+  selNodes, selPoints, setSelNodes, stones, transformSel, type Warning, POT_COLORS, clusterSpacing, clusters, footprintIn, potShape,
 } from "../model";
 import { bbox, isSmooth, polylineLength, round1, smoothNode } from "../geometry";
 import { fmtLen, fmtSqFt } from "../format";
@@ -172,7 +172,7 @@ const shiftNode = (n: { p: { x: number; y: number }; in?: { x: number; y: number
   return { p: f(n.p), ...(n.in ? { in: f(n.in) } : {}), ...(n.out ? { out: f(n.out) } : {}) };
 };
 
-const AREA_KINDS = ["raised", "in_ground", "container", "stock_tank", "pots"] as const;
+const AREA_KINDS = [["raised", "Raised bed"], ["in_ground", "In-ground bed"], ["container", "Container"], ["stock_tank", "Stock tank"], ["pots", "Group of pots"], ["pot", "Pot"]] as [Area["kind"], string][];
 const EDGINGS = ["none", "wood", "concrete", "brick", "stone", "metal"] as const;
 
 function ActiveYears({ x, edit }: { x: { activeFrom?: number; activeTo?: number }; edit: (fn: (x: { activeFrom?: number; activeTo?: number }) => void) => void }) {
@@ -184,13 +184,38 @@ function ActiveYears({ x, edit }: { x: { activeFrom?: number; activeTo?: number 
   );
 }
 
+function PotFields({ a, edit }: { a: Area; edit: (fn: (a: Area) => void) => void }) {
+  const pot = a.pot ?? { shape: "round" as const, sizeIn: 16, color: POT_COLORS[0][0] };
+  const reshape = (x: Area, next: Partial<typeof pot>) => {
+    const c = areaMetrics(x).center;
+    x.pot = { ...pot, ...next };
+    x.shape = potShape(c, x.pot.shape, x.pot.sizeIn);
+  };
+  return (
+    <>
+      <Row label="Shape"><Select value={pot.shape} options={[["round", "Round"], ["square", "Square"]] as ["round" | "square", string][]} onChange={(v) => edit((x) => reshape(x, { shape: v }))} /></Row>
+      <Row label="Width (across the top)"><LengthField value={pot.sizeIn} min={4} onCommit={(v) => edit((x) => reshape(x, { sizeIn: Math.max(4, v) }))} /></Row>
+      <Row label="Height"><LengthField value={a.raisedHeightIn ?? 14} min={2} onCommit={(v) => edit((x) => { x.raisedHeightIn = Math.max(2, v); })} /></Row>
+      <Row label="Colour">
+        <div className="swatches">
+          {POT_COLORS.map(([c, name]) => (
+            <button key={c} title={name} className={"swatch" + (pot.color.toLowerCase() === c ? " on" : "")} style={{ background: c }}
+              onClick={() => edit((x) => { x.pot = { ...pot, color: c }; })} />
+          ))}
+          <input type="color" title="Any colour" value={pot.color} onChange={(e) => { const c = e.target.value; edit((x) => { x.pot = { ...pot, color: c }; }); }} />
+        </div>
+      </Row>
+    </>
+  );
+}
+
 function AreaDetails({ a, g, year, edit, setSel, sun, sunDayLabel }: { a: Area; g: Garden; year: number; edit: (fn: (a: Area) => void) => void; setSel: (s: Selection) => void; sun?: AreaSun; sunDayLabel: string }) {
   const m = areaMetrics(a);
   const plants = plantMap(g);
   const here = season(g, year)?.placements.filter((p) => p.areaId === a.id) ?? [];
   return (
     <section>
-      <h3>Bed {a.code}{a.estimated && <span className="tag">estimated</span>}</h3>
+      <h3>{a.kind === "pot" ? a.name : `Bed ${a.code}`}{a.estimated && <span className="tag">estimated</span>}</h3>
       <div className="stats">
         <div><b>{fmtSqFt(m.sqIn)}</b><span>area</span></div>
         <div><b>{fmtLen(m.perimeter)}</b><span>edging (perimeter)</span></div>
@@ -199,12 +224,23 @@ function AreaDetails({ a, g, year, edit, setSel, sun, sunDayLabel }: { a: Area; 
       </div>
       <Row label="Code"><TextField value={a.code} onCommit={(v) => edit((x) => { x.code = v; })} /></Row>
       <Row label="Name"><TextField value={a.name} onCommit={(v) => edit((x) => { x.name = v; })} /></Row>
-      <Row label="Kind"><Select value={a.kind} options={AREA_KINDS} onChange={(v) => edit((x) => { x.kind = v; })} /></Row>
+      <Row label="Kind"><Select value={a.kind} options={AREA_KINDS} onChange={(v) => edit((x) => {
+        x.kind = v;
+        if (v === "pot" && !x.pot) { // turn it into a round pot where it is
+          const size = Math.max(10, Math.min(36, Math.round(Math.min(m.w, m.h))));
+          x.pot = { shape: "round", sizeIn: size, color: POT_COLORS[0][0] };
+          x.raisedHeightIn = Math.round(size * 0.8);
+          x.shape = potShape(m.center, "round", size);
+        }
+      })} /></Row>
+      {a.kind === "pot" && <PotFields a={a} edit={edit} />}
+      {a.kind !== "pot" && <>
       <Row label="Edging"><Select value={a.edging ?? "none"} options={EDGINGS} onChange={(v) => edit((x) => { x.edging = v; })} /></Row>
       <Row label="Surface"><Select value={a.surface ?? "dirt"} options={[["dirt", "Bare dirt"], ["mulch", "Mulch"]] as const} onChange={(v) => edit((x) => { x.surface = v === "dirt" ? undefined : v; })} /></Row>
       {(a.kind === "raised" || a.kind === "stock_tank" || a.kind === "container") && (
         <Row label="Raised height"><LengthField value={a.raisedHeightIn ?? 0} onCommit={(v) => edit((x) => { x.raisedHeightIn = v; })} /></Row>
       )}
+      </>}
       <Row label="Sun (est.)"><TextField value={a.sunEst ?? ""} onCommit={(v) => edit((x) => { x.sunEst = v || undefined; })} /></Row>
       <Row label="Location"><TextField value={a.location ?? ""} multiline onCommit={(v) => edit((x) => { x.location = v || undefined; })} /></Row>
       <Row label="Notes"><TextField value={a.notes ?? ""} multiline onCommit={(v) => edit((x) => { x.notes = v || undefined; })} /></Row>
@@ -327,7 +363,21 @@ function PlacementDetails({ p, g, month, setMonth, edit, warnings, sunHours, sun
       })()}
       <Row label="Plant"><Select value={p.plantTypeId} options={options} onChange={(v) => edit((x) => { x.plantTypeId = v; })} /></Row>
       {pt && <PlantingTime p={p} pt={pt} month={month} setMonth={setMonth} edit={edit} />}
-      <Row label="Count"><NumField value={p.count} onCommit={(v) => edit((x) => { x.count = v && v > 1 ? v : undefined; })} /></Row>
+      {pt && clusters(pt) ? (
+        <>
+          <Row label="Plants in this cluster">
+            <div className="countpick">
+              {[1, 3, 5, 7, 9, 12, 15, 25].map((n) => (
+                <button key={n} className={(p.count ?? 1) === n ? "on" : ""} onClick={() => edit((x) => { x.count = n > 1 ? n : undefined; })}>{n}</button>
+              ))}
+              <NumField value={p.count} onCommit={(v) => edit((x) => { x.count = v && v > 1 ? Math.min(200, Math.round(v)) : undefined; })} />
+            </div>
+          </Row>
+          <p className="muted small">Planted as a drift about {fmtLen(footprintIn(p, pt) * 2)} across, {fmtLen(clusterSpacing(pt))} apart. Odd numbers (3, 5, 7) look most natural.</p>
+        </>
+      ) : (
+        <Row label="Count"><NumField value={p.count} onCommit={(v) => edit((x) => { x.count = v && v > 1 ? v : undefined; })} /></Row>
+      )}
       <Row label="Result"><Select value={p.result} options={RESULTS} onChange={(v) => edit((x) => { x.result = v; })} /></Row>
       <Row label="Notes"><TextField value={p.notes ?? ""} multiline onCommit={(v) => edit((x) => { x.notes = v || undefined; })} /></Row>
       <Row label="x (from west)"><LengthField value={p.at.x} onCommit={(v) => edit((x) => { x.at.x = v; })} /></Row>

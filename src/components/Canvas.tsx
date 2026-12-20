@@ -7,7 +7,7 @@ import {
 } from "../geometry";
 import {
   areaAt, areaMetrics, clone, isActive, plantMap, season, selNodes, setSelNodes, stones, transformSel, uid,
-  type Warning,
+  type Warning, clusterSpacing, clusterSpots, footprintIn, plantCount,
 } from "../model";
 import { fmtLen } from "../format";
 import { heatColor, towardSun, type AreaSun, type Shade, type SunPos } from "../sun";
@@ -38,7 +38,7 @@ interface Props {
 }
 
 const AREA_FILL: Record<Area["kind"], string> = {
-  raised: "#b88a5a", in_ground: "#a47851", container: "#a07a55", stock_tank: "#9aa7b0", pots: "#c9825a",
+  raised: "#b88a5a", in_ground: "#a47851", container: "#a07a55", stock_tank: "#9aa7b0", pots: "#c9825a", pot: "#5a3e2b",
 };
 const EDGE_STROKE: Record<string, string> = {
   wood: "#7a5230", concrete: "#9e9e9e", brick: "#a5452f", stone: "#7d7d73", metal: "#607d8b", none: "#6b4a2f",
@@ -287,6 +287,16 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
 
   const renderArea = (a: Area) => {
     const selected = isSel("area", a.id);
+    if (a.kind === "pot") { // rim in the pot's colour around the soil
+      const d = nodesToD(a.shape, true);
+      return (
+        <g key={a.id} onPointerDown={(e) => startMove(e, { kind: "area", id: a.id })} style={{ cursor: "move" }}>
+          <path d={d} fill="#4a3424" stroke={a.pot?.color ?? "#b5653f"} strokeWidth={Math.max(2, (a.pot?.sizeIn ?? 16) * 0.12)} />
+          <path d={d} fill="none" stroke={selected ? SEL : "rgba(0,0,0,0.45)"} strokeWidth={(selected ? 2.5 : 1) * px}
+            strokeDasharray={a.estimated && !selected ? `${4 * px} ${3 * px}` : undefined} transform="" />
+        </g>
+      );
+    }
     return (
       <g key={a.id} onPointerDown={(e) => startMove(e, { kind: "area", id: a.id })} onDoubleClick={selected ? onOutlineDbl : undefined} style={{ cursor: "move" }}>
         <path d={nodesToD(a.shape, true)} fill={areaSun?.get(a.id) ? heatColor(areaSun.get(a.id)!.avg) : a.surface === "mulch" ? "#8a5a3c" : AREA_FILL[a.kind]} fillOpacity={areaSun ? 0.8 : 0.55}
@@ -365,6 +375,9 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
           const pt = plants.get(p.plantTypeId);
           if (!pt) return null;
           const full = pt.spreadIn / 2;
+          const n = plantCount(p, pt);
+          const spots = n > 1 ? clusterSpots(Math.min(n, 60), clusterSpacing(pt), p.id) : null;
+          const foot = footprintIn(p, pt);
           const ph = phaseOf(p, pt, month);
           const ghost = isGhost(ph);
           // keep the full spread visible as a faint ring so spacing still reads; the plant itself is drawn at its size this month
@@ -373,20 +386,25 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
           const selected = isSel("placement", p.id);
           return (
             <g key={p.id} onPointerDown={(e) => startMove(e, { kind: "placement", id: p.id })} style={{ cursor: "grab" }} opacity={ghost ? 0.55 : 1}>
-              {!ghost && r < full && <circle cx={p.at.x} cy={p.at.y} r={full} fill="rgba(255,255,255,0.08)" stroke="rgba(0,0,0,0.25)" strokeWidth={px} strokeDasharray={`${2 * px} ${2 * px}`} />}
-              <circle cx={p.at.x} cy={p.at.y} r={r} fill={ph === "indoors" ? "#b39ddb" : ghost ? "transparent" : phaseColor(pt.color, ph)} fillOpacity={0.75}
+              {spots && <circle cx={p.at.x} cy={p.at.y} r={foot} fill="rgba(255,255,255,0.1)" stroke="rgba(0,0,0,0.3)" strokeWidth={px} strokeDasharray={`${3 * px} ${2 * px}`} />}
+              {spots && spots.map((o, i) => (
+                <circle key={i} cx={p.at.x + o.x} cy={p.at.y + o.y} r={r} fill={ph === "indoors" ? "#b39ddb" : ghost ? "transparent" : phaseColor(pt.color, ph)} fillOpacity={0.8}
+                  stroke="rgba(0,0,0,0.4)" strokeWidth={px} strokeDasharray={ghost ? `${2 * px} ${2 * px}` : undefined} />
+              ))}
+              {!spots && !ghost && r < full && <circle cx={p.at.x} cy={p.at.y} r={full} fill="rgba(255,255,255,0.08)" stroke="rgba(0,0,0,0.25)" strokeWidth={px} strokeDasharray={`${2 * px} ${2 * px}`} />}
+              {!spots && <circle cx={p.at.x} cy={p.at.y} r={r} fill={ph === "indoors" ? "#b39ddb" : ghost ? "transparent" : phaseColor(pt.color, ph)} fillOpacity={0.75}
                 stroke={p.official ? "rgba(0,0,0,0.6)" : "rgba(0,0,0,0.45)"} strokeWidth={(p.official ? 1.6 : 1) * px}
-                strokeDasharray={ghost ? `${3 * px} ${2 * px}` : undefined} />
-              {ph === "bloom" && r * s > 7 && [0, 1, 2, 3, 4].map((i) => {
+                strokeDasharray={ghost ? `${3 * px} ${2 * px}` : undefined} />}
+              {!spots && ph === "bloom" && r * s > 7 && [0, 1, 2, 3, 4].map((i) => {
                 const a = (i / 5) * Math.PI * 2 + 0.6;
                 return <circle key={i} cx={p.at.x + Math.cos(a) * r * 0.6} cy={p.at.y + Math.sin(a) * r * 0.6} r={Math.max(r * 0.16, 1.5 * px)} fill="#fff" fillOpacity={0.55} />;
               })}
               {p.official && <circle cx={p.at.x + full * 0.72} cy={p.at.y + full * 0.72} r={Math.max(3.5 * px, full * 0.14)} fill="#2e7d32" stroke="#fff" strokeWidth={px} />}
-              {w && <circle cx={p.at.x} cy={p.at.y} r={r + 3 * px} fill="none" stroke={w.kind === "overlap" ? "#fb8c00" : w.severe ? "#e53935" : "#fdd835"}
+              {w && <circle cx={p.at.x} cy={p.at.y} r={(spots ? foot : r) + 3 * px} fill="none" stroke={w.kind === "overlap" ? "#fb8c00" : w.severe ? "#e53935" : "#fdd835"}
                 strokeWidth={2.5 * px} strokeDasharray={w.kind === "overlap" ? `${3 * px} ${2 * px}` : undefined} />}
-              {selected && <circle cx={p.at.x} cy={p.at.y} r={r + 6 * px} fill="none" stroke={SEL} strokeWidth={2 * px} />}
-              {r * s > 9 && label(p.at, pt.name.slice(0, 2), Math.min(11, r * s * 0.8), "#1b1b1b", 600)}
-              {p.count && p.count > 1 && r * s > 6 && label({ x: p.at.x + r * 0.8, y: p.at.y - r * 0.8 }, `×${p.count}`, 9, "#000")}
+              {selected && <circle cx={p.at.x} cy={p.at.y} r={(spots ? foot : r) + 6 * px} fill="none" stroke={SEL} strokeWidth={2 * px} />}
+              {!spots && r * s > 9 && label(p.at, pt.name.slice(0, 2), Math.min(11, r * s * 0.8), "#1b1b1b", 600)}
+              {p.count && p.count > 1 && (spots ? foot : r) * s > 6 && label(spots ? { x: p.at.x + foot * 0.75, y: p.at.y - foot * 0.75 } : { x: p.at.x + r * 0.8, y: p.at.y - r * 0.8 }, `×${p.count}`, 10, "#000", 700)}
             </g>
           );
         })}

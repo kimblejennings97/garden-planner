@@ -6,9 +6,9 @@ import { Line, OrbitControls, Sky } from "@react-three/drei";
 import { tex, type TexName } from "../textures";
 import * as THREE from "three";
 import type { Area, Garden, Pt, Selection, Structure, Tree, Walkway } from "../types";
-import { areaMetrics, areaPolygon, groundAt, isActive, plantMap, season, selPoints, stones } from "../model";
+import { areaMetrics, areaPolygon, clusterSpacing, clusterSpots, groundAt, isActive, plantCount, plantMap, season, selPoints, stones } from "../model";
 import { phaseOf } from "../calendar";
-import { buildPlant, buildTreeCrown, formOf, type ArchSupport } from "../plants3d";
+import { buildCluster, buildPlant, buildTreeCrown, formOf, type ArchSupport, type PotRim } from "../plants3d";
 import type { Phase, Placement, PlantType } from "../types";
 import { bbox, dist, pointInPolygon, sample } from "../geometry";
 import { heatColor, leafOn, type AreaSun, type SunPos } from "../sun";
@@ -29,8 +29,49 @@ interface Props {
 
 const SEL = "#1e88e5";
 
-const RAISE: Record<Area["kind"], number> = { raised: 10, stock_tank: 24, container: 18, pots: 14, in_ground: 2 };
-export const bedTop = (a: Area | undefined) => (a ? a.raisedHeightIn ?? RAISE[a.kind] : 0);
+const RAISE: Record<Area["kind"], number> = { raised: 10, stock_tank: 24, container: 18, pots: 14, in_ground: 2, pot: 14 };
+/** Soil level in a bed, inches above the ground (a pot's soil sits a little below its rim). */
+export const bedTop = (a: Area | undefined) => (a ? (a.raisedHeightIn ?? RAISE[a.kind]) - (a.kind === "pot" ? 1.5 : 0) : 0);
+
+/** The rim of the pot a plant is in, in that plant's frame (feet). */
+function potRim(a: Area | undefined, p: Placement): PotRim | undefined {
+  if (!a || a.kind !== "pot") return undefined;
+  const c = areaMetrics(a).center, size = a.pot?.sizeIn ?? 16;
+  return { cx: (c.x - p.at.x) * FT, cz: (c.y - p.at.y) * FT, r: (size / 2) * FT * 1.02, drop: bedTop(a) * FT };
+}
+
+/** A planter pot: tapered, with a rolled rim, soil inside. Square pots are the same lathe with 4 sides. */
+function PotMesh({ a, selected, onClick }: { a: Area; selected: boolean; onClick: (e: ThreeEvent<MouseEvent>) => void }) {
+  const pot = a.pot ?? { shape: "round" as const, sizeIn: 16, color: "#b5653f" };
+  const c = areaMetrics(a).center;
+  const sq = pot.shape === "square";
+  const h = (a.raisedHeightIn ?? 14) * FT, rt = (pot.sizeIn / 2) * FT * (sq ? Math.SQRT2 : 1);
+  const geo = useMemo(() => {
+    const rb = rt * 0.78, lip = Math.min(0.12, h * 0.12), wall = Math.max(0.03, rt * 0.07);
+    const prof = [
+      [0, 0], [rb, 0], [rb * 1.01, 0.02], [rt * 0.97, h - lip], [rt * 1.05, h - lip], [rt * 1.06, h - lip * 0.4],
+      [rt * 1.03, h], [rt - wall, h], [rt - wall * 1.2, h - 0.15],
+    ].map(([x, y]) => new THREE.Vector2(x, y));
+    const g = new THREE.LatheGeometry(prof, sq ? 4 : 48);
+    if (sq) g.rotateY(Math.PI / 4);
+    g.computeVertexNormals();
+    return g;
+  }, [rt, h, sq]);
+  useEffect(() => () => geo.dispose(), [geo]);
+  const glazed = !/^#(b5653f|a0522d|c46a3c)$/i.test(pot.color); // terracotta is matte, glazed pots shine a little
+  return (
+    <group position={[c.x * FT, 0, c.y * FT]} onClick={onClick}>
+      <mesh geometry={geo} castShadow receiveShadow>
+        <meshStandardMaterial color={pot.color} roughness={glazed ? 0.38 : 0.92} metalness={0} flatShading={sq}
+          emissive={selected ? SEL : "#000000"} emissiveIntensity={selected ? 0.35 : 0} />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, sq ? Math.PI / 4 : 0, 0]} position={[0, h - 1.5 * FT, 0]} receiveShadow>
+        <circleGeometry args={[(rt - Math.max(0.03, rt * 0.07)) * 0.99, sq ? 4 : 40]} />
+        <meshStandardMaterial map={tex("bare_soil", 1, 1)} color="#6b5444" roughness={1} />
+      </mesh>
+    </group>
+  );
+}
 
 const EDGE: Record<string, Surf> = {
   wood: { map: "wood" }, concrete: { map: "concrete" }, brick: { map: "brick" }, stone: { map: "stone" }, metal: "#9aa7b0", none: { map: "dirt" },
@@ -227,6 +268,8 @@ function TreeMesh({ t, leaves, selected, onClick }: { t: Tree; leaves: boolean; 
   const crown = useMemo(() => buildTreeCrown(R, y0, y1, inLeaf, t.id), [R, y0, y1, inLeaf, t.id]);
   useEffect(() => () => crown?.dispose(), [crown]);
   const mat = useRef<THREE.MeshStandardMaterial>(null);
+  // a big crown moves slowly and stiffly; bare twigs barely flutter
+  const crownWind = useMemo(() => windShader(y1, 0.3, inLeaf ? 0.7 : 0.15), [y1, inLeaf]);
   // fade the crown when you're looking at something underneath it
   useFrame(({ controls }) => {
     const c = controls as unknown as { target: THREE.Vector3 } | null;
@@ -248,7 +291,7 @@ function TreeMesh({ t, leaves, selected, onClick }: { t: Tree; leaves: boolean; 
       </mesh>
       {crown && (
         <mesh geometry={crown} castShadow receiveShadow>
-          <meshStandardMaterial ref={mat} vertexColors side={THREE.DoubleSide} roughness={0.9} {...CROWN_WIND} emissive={selected ? SEL : "#000000"} emissiveIntensity={selected ? 0.4 : 0} />
+          <meshStandardMaterial ref={mat} vertexColors side={THREE.DoubleSide} roughness={0.9} {...crownWind} emissive={selected ? SEL : "#000000"} emissiveIntensity={selected ? 0.4 : 0} />
         </mesh>
       )}
     </group>
@@ -293,28 +336,53 @@ const WIND = { value: 0 };
  * leaves flutter (by flutter·y, faster and out of step). Each object gets its own phase from its
  * position, so a bed doesn't move in lockstep.
  */
-function windShader(bend: number, flutter: number) {
+/**
+ * Wind, done the way it behaves outside:
+ * - It blows mostly from the south-southwest (the summer prevailing wind in NW Arkansas), so
+ *   everything leans the same way, more in a gust.
+ * - Gusts are fronts that roll across the yard at about 10 ft/s, so neighbouring plants move
+ *   one after another rather than all at once.
+ * - Each plant springs back at its own natural rate: tall thin stems sway slowly (a sunflower
+ *   about once every 3 s), short ones quicker. Bending is like a cantilever: the base barely
+ *   moves, the top most, and the top dips a little as it bends so stems don't stretch.
+ * - Leaves flutter fast, and flutter much harder in a gust.
+ * `heightFt` and `stiff` are per plant (uniforms), so all plants share one compiled shader.
+ */
+export function windShader(heightFt: number, stiff = 1, flutter = 1) {
+  const uH = { value: Math.max(0.4, heightFt) }, uS = { value: stiff }, uF = { value: flutter };
   return {
     onBeforeCompile: (sh: THREE.WebGLProgramParametersWithUniforms) => {
-      sh.uniforms.uWind = WIND;
-      sh.vertexShader = "uniform float uWind;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+      sh.uniforms.uWind = WIND; sh.uniforms.uH = uH; sh.uniforms.uS = uS; sh.uniforms.uF = uF;
+      sh.vertexShader = "uniform float uWind; uniform float uH; uniform float uS; uniform float uF;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
         {
           vec3 wo = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-          float h = max(position.y, 0.0);
-          float ph = wo.x * 0.37 + wo.z * 0.23;
-          float gust = 0.65 + 0.35 * sin(uWind * 0.31 + ph * 0.2);
-          float sway = ${bend.toFixed(5)} * h * h * gust * (sin(uWind * 1.3 + ph) + 0.3 * sin(uWind * 2.9 + ph * 1.7));
-          float fl = ${flutter.toFixed(5)} * h * sin(uWind * 6.0 + position.x * 9.0 + position.z * 7.0 + ph);
-          transformed.x += sway + fl;
-          transformed.z += sway * 0.55 - fl * 0.6;
-          transformed.y += fl * 0.4;
+          vec3 wp = wo + position;                      // roughly where this vertex is in the yard
+          vec2 dir = normalize(vec2(0.35, -1.0));       // blowing from SSW toward NNE (+z is south)
+          float along = dot(wp.xz, dir);
+          // gust envelope: a few slow waves travelling downwind, squared so calm spells are calm
+          float tt = uWind - along / 10.0;
+          float g = 0.5 + 0.3 * sin(tt * 0.45) + 0.2 * sin(tt * 1.13 + 1.7) * sin(tt * 0.23 + 0.4);
+          g = clamp(g, 0.0, 1.0); g = g * g;
+          float hn = clamp(position.y / uH, 0.0, 1.3);
+          float omega = 6.2832 * 0.9 / sqrt(uH);        // natural sway frequency (rad/s)
+          float ph = wo.x * 0.53 + wo.z * 0.31;          // each plant a little out of step
+          float osc = sin(uWind * omega + ph) + 0.35 * sin(uWind * omega * 2.3 + ph * 1.7);
+          float amp = uH * hn * hn * (0.012 + 0.05 * g) * uS;  // lean + sway, scaled to plant height
+          float lean = uH * hn * hn * 0.045 * g * uS;
+          float d = lean + amp * osc;
+          // flutter: fast, small, strongest in gusts and at the outer parts of the plant
+          float fq = 7.0 + 3.0 * sin(position.x * 5.0 + position.z * 4.0);
+          float fl = uF * (0.004 + 0.022 * g) * min(position.y, 3.0) * sin(uWind * fq + position.x * 11.0 + position.z * 9.0 + ph);
+          transformed.x += dir.x * d + fl * 0.6;
+          transformed.z += dir.y * d - fl * 0.5;
+          transformed.y += fl * 0.5 - d * d / max(uH * 2.0, 0.5);
         }`);
     },
-    customProgramCacheKey: () => `wind-${bend}-${flutter}`,
+    customProgramCacheKey: () => "wind3",
   };
 }
-export const PLANT_WIND = windShader(0.0045, 0.006);
-const CROWN_WIND = windShader(0.00012, 0.004);
+/** How much each kind of plant gives to the wind (caged tomatoes and big leaves on the ground hardly lean). */
+const STIFF: Record<ReturnType<typeof formOf>, number> = { bush: 0.55, vine: 0.6, sprawl: 0.35, bulb: 1.2, stalk: 1, mound: 0.9, shrub: 0.5, tree: 0.35 };
 
 /** Advances the wind clock. */
 export function WindClock() {
@@ -334,12 +402,20 @@ function archFor(g: Garden, p: Placement, pt: PlantType, base: number): ArchSupp
   return { axis: alongY ? "x" : "z", c, r, rise: Math.max(1, st.heightIn * FT - base) };
 }
 
-function PlantMesh({ p, pt, phase, base, winter, arch, selected, onClick }: {
-  p: Placement; pt: PlantType; phase: Phase; base: number; winter: boolean; arch?: ArchSupport; selected: boolean; onClick: (e: ThreeEvent<MouseEvent>) => void;
+function PlantMesh({ p, pt, phase, base, winter, arch, pot, selected, onClick }: {
+  p: Placement; pt: PlantType; phase: Phase; base: number; winter: boolean; arch?: ArchSupport; pot?: PotRim; selected: boolean; onClick: (e: ThreeEvent<MouseEvent>) => void;
 }) {
   const archKey = arch ? `${arch.axis}${arch.c.toFixed(2)}${arch.r.toFixed(2)}${arch.rise.toFixed(2)}` : "";
-  const geo = useMemo(() => buildPlant(pt, { phase, seed: p.id, count: p.count, month: winter ? 12 : 7, arch }),
-    [pt.id, pt.spreadIn, pt.heightIn, pt.color, phase, p.id, p.count, winter, archKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const n = plantCount(p, pt);
+  const potKey = pot ? `${pot.cx.toFixed(2)},${pot.cz.toFixed(2)},${pot.r.toFixed(2)}` : "";
+  const wind = useMemo(() => windShader(pt.heightIn * FT, STIFF[formOf(pt)] * (arch ? 0.4 : 1), formOf(pt) === "sprawl" ? 1.4 : 1), [pt, arch ? 1 : 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  const geo = useMemo(() => {
+    const look = { phase, seed: p.id, count: p.count, month: winter ? 12 : 7, arch, pot };
+    if (n <= 1) return buildPlant(pt, look);
+    // a drift: one plant per spot (capped so a 200-bulb planting stays quick)
+    const spots = clusterSpots(Math.min(n, 48), clusterSpacing(pt), p.id).map((o) => ({ x: o.x * FT, z: o.y * FT }));
+    return buildCluster(pt, look, spots);
+  }, [pt.id, pt.spreadIn, pt.heightIn, pt.color, phase, p.id, p.count, n, winter, archKey, potKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => geo?.dispose(), [geo]);
   const pos: [number, number, number] = [p.at.x * FT, base, p.at.y * FT];
   const r = Math.max(0.15, pt.spreadIn / 24);
@@ -355,7 +431,7 @@ function PlantMesh({ p, pt, phase, base, winter, arch, selected, onClick }: {
     <group position={pos}>
       <mesh geometry={geo} castShadow receiveShadow onClick={onClick}>
         <meshStandardMaterial vertexColors side={THREE.DoubleSide} roughness={0.72} metalness={0}
-          emissive={selected ? SEL : "#000000"} emissiveIntensity={selected ? 0.45 : 0} {...PLANT_WIND} />
+          emissive={selected ? SEL : "#000000"} emissiveIntensity={selected ? 0.45 : 0} {...wind} />
       </mesh>
     </group>
   );
@@ -495,7 +571,12 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
           <WalkMesh w={w} selected={isSel("path", w.id)} onClick={pick({ kind: "path", id: w.id })} />
         </group>
       ))}
-      {g.areas.filter((a) => isActive(a, year)).map((a) => {
+      {g.areas.filter((a) => isActive(a, year) && a.kind === "pot").map((a) => (
+        <group key={a.id} position={[0, gnd(areaMetrics(a).center), 0]}>
+          <PotMesh a={a} selected={isSel("area", a.id)} onClick={pick({ kind: "area", id: a.id })} />
+        </group>
+      ))}
+      {g.areas.filter((a) => isActive(a, year) && a.kind !== "pot").map((a) => {
         const s = areaSun?.get(a.id);
         return (
           <Prism key={a.id} pts={areaPolygon(a)} heightIn={bedTop(a)} baseIn={groundAt(g, areaMetrics(a).center)} cast={bedTop(a) > 6}
@@ -509,7 +590,7 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
         if (!pt) return null;
         const base = bedTop(areasById.get(p.areaId)) * FT + gnd(p.at);
         return <PlantMesh key={p.id} p={p} pt={pt} phase={phaseOf(p, pt, month)} base={base} winter={month <= 2 || month >= 11}
-          arch={archFor(g, p, pt, bedTop(areasById.get(p.areaId)) * FT)}
+          arch={archFor(g, p, pt, bedTop(areasById.get(p.areaId)) * FT)} pot={potRim(areasById.get(p.areaId), p)}
           selected={isSel("placement", p.id)} onClick={pick({ kind: "placement", id: p.id })} />;
       })}
       {g.trees.map((t) => (

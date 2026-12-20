@@ -2,6 +2,7 @@
 // The token stays in this browser's storage only (never in the garden data or exports).
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Garden } from "./types";
+import { migrate } from "./migrations";
 import type { GardenStore } from "./store";
 
 export interface SyncConfig { repo: string; path: string; branch: string; token: string }
@@ -59,7 +60,7 @@ async function gh(cfg: SyncConfig, url: string, init: RequestInit = {}) {
 
 const fileUrl = (cfg: SyncConfig) => `/repos/${cfg.repo}/contents/${cfg.path.split("/").map(encodeURIComponent).join("/")}`;
 
-async function pull(cfg: SyncConfig): Promise<{ garden: Garden; sha: string } | null> {
+async function pull(cfg: SyncConfig): Promise<{ garden: Garden; sha: string; migrated: boolean } | null> {
   const res = await gh(cfg, `${fileUrl(cfg)}?ref=${encodeURIComponent(cfg.branch)}&t=${Date.now()}`);
   if (res.status === 404) {
     const repo = await gh(cfg, `/repos/${cfg.repo}`);
@@ -71,7 +72,9 @@ async function pull(cfg: SyncConfig): Promise<{ garden: Garden; sha: string } | 
   let garden: Garden;
   try { garden = JSON.parse(fromB64(body.content)) as Garden; } catch { throw new SyncError("The garden file on GitHub isn't valid JSON."); }
   if (!garden?.areas || !garden?.seasons) throw new SyncError("The file on GitHub doesn't look like a garden.");
-  return { garden, sha: body.sha };
+  // an older copy gets this version's data updates on top; the patched copy is then uploaded
+  const migrated = migrate(garden).length > 0;
+  return { garden, sha: body.sha, migrated };
 }
 
 async function push(cfg: SyncConfig, g: Garden, sha?: string): Promise<string> {
@@ -139,11 +142,19 @@ export function useSync(storeArg: GardenStore) {
       const mine = store.ref.current;
       if (!remote) done(await push(c, mine), mine);
       else if (remote.sha === s.sha) {
-        if (s.dirty) done(await push(c, mine, remote.sha), mine);
+        // same file as last time; if it needed patching, this device was patched the same way on open
+        if (s.dirty || remote.migrated) done(await push(c, mine, remote.sha), mine);
         else setStatus({ kind: "idle" });
-      } else if (JSON.stringify(remote.garden) === JSON.stringify(mine)) done(remote.sha, mine);
+      } else if (JSON.stringify(remote.garden) === JSON.stringify(mine)) {
+        if (remote.migrated) done(await push(c, mine, remote.sha), mine);
+        else done(remote.sha, mine);
+      }
       else if (!s.sha) setStatus({ kind: "conflict", remote: remote.garden, remoteSha: remote.sha, firstTime: true });
-      else if (!s.dirty) { apply(remote.garden, remote.sha); setStatus({ kind: "idle" }); }
+      else if (!s.dirty) {
+        apply(remote.garden, remote.sha);
+        if (remote.migrated) { st.current.dirty = true; save(); again.current = true; } // upload the patched copy
+        setStatus({ kind: "idle" });
+      }
       else setStatus({ kind: "conflict", remote: remote.garden, remoteSha: remote.sha, firstTime: false });
     } catch (e) {
       const err = e as SyncError;

@@ -1,8 +1,10 @@
-import type { Area, Garden, PathNode, Placement, PlantType, Pt, Selection, Walkway } from "./types";
+import type { Area, Garden, PotShape, PathNode, Placement, PlantType, Pt, Selection, Walkway } from "./types";
 import {
   bbox, centroid, dist, mapNodes, pointInPolygon, pointsAlong, polygonArea, polylineLength,
   rotatePt, round1, sample,
 } from "./geometry";
+
+import { formOf } from "./forms";
 
 export const uid = (prefix: string) => prefix + Math.random().toString(36).slice(2, 9);
 export const clone = <T,>(x: T): T => structuredClone(x);
@@ -89,7 +91,9 @@ export function checks(g: Garden, year: number): Warning[] {
       const a = cur[i], b = cur[j];
       const ta = plants.get(a.plantTypeId), tb = plants.get(b.plantTypeId);
       if (!ta || !tb) continue;
-      const need = (ta.spreadIn + tb.spreadIn) / 2;
+      // a pot is planted tight on purpose (a tall one, fillers, something to spill over)
+      if (a.areaId && a.areaId === b.areaId && g.areas.find((x) => x.id === a.areaId)?.kind === "pot") continue;
+      const need = footprintIn(a, ta) + footprintIn(b, tb);
       const d = dist(a.at, b.at);
       if (d < need * 0.75) {
         out.push({
@@ -253,4 +257,52 @@ export function groundAt(g: Garden, p: Pt): number {
   let h = 0;
   for (const gr of g.lot.grades ?? []) if (gr.heightIn > h && pointInPolygon(p, gr.outline)) h = gr.heightIn;
   return h;
+}
+
+// ---------- pots ----------
+/** Outline of a pot centred on `c`: a circle (4 bezier nodes) or a square. */
+export function potShape(c: Pt, shape: PotShape, sizeIn: number): PathNode[] {
+  const r = sizeIn / 2;
+  if (shape === "square") {
+    return [[-r, -r], [r, -r], [r, r], [-r, r]].map(([x, y]) => ({ p: round1({ x: c.x + x, y: c.y + y }) }));
+  }
+  const k = r * 0.5523; // bezier circle
+  return [
+    { p: { x: c.x, y: c.y - r }, in: { x: c.x - k, y: c.y - r }, out: { x: c.x + k, y: c.y - r } },
+    { p: { x: c.x + r, y: c.y }, in: { x: c.x + r, y: c.y - k }, out: { x: c.x + r, y: c.y + k } },
+    { p: { x: c.x, y: c.y + r }, in: { x: c.x + k, y: c.y + r }, out: { x: c.x - k, y: c.y + r } },
+    { p: { x: c.x - r, y: c.y }, in: { x: c.x - r, y: c.y + k }, out: { x: c.x - r, y: c.y - k } },
+  ].map((n) => ({ p: round1(n.p), in: round1(n.in), out: round1(n.out) }));
+}
+export const POT_COLORS: [string, string][] = [
+  ["#b5653f", "Terracotta"], ["#d8cfc0", "Cream"], ["#4f6d7a", "Slate blue"], ["#2f3a36", "Charcoal"],
+  ["#6f8f5e", "Sage"], ["#1f4e79", "Cobalt"], ["#a8463b", "Red glaze"], ["#f1efe9", "White"],
+];
+
+// ---------- clusters ----------
+/** Plants that grow as drifts: a count of them is drawn as that many plants, not one bigger one. */
+export const clusters = (pt: PlantType) => !["tree", "shrub", "vine"].includes(formOf(pt));
+/** Centre-to-centre spacing inside a drift (bulbs go in closer than their leaves spread). */
+export const clusterSpacing = (pt: PlantType) => Math.max(3, pt.spreadIn * 0.8);
+
+/** Where each plant of a drift sits, relative to the placement point (inches). A loose sunflower-seed spiral. */
+export function clusterSpots(n: number, spacingIn: number, seed: string): Pt[] {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
+  const rnd = () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
+  const out: Pt[] = [];
+  for (let i = 0; i < n; i++) {
+    const r = spacingIn * 0.56 * Math.sqrt(i + (n > 1 ? 0.5 : 0)), a = i * 2.39996 + rnd() * 0.5;
+    const j = spacingIn * 0.18;
+    out.push({ x: Math.cos(a) * r + (rnd() - 0.5) * j, y: Math.sin(a) * r + (rnd() - 0.5) * j });
+  }
+  return out;
+}
+/** How many plants a placement stands for (and is drawn as). */
+export const plantCount = (p: Placement, pt: PlantType) => (clusters(pt) ? Math.max(1, p.count ?? 1) : 1);
+/** Radius the whole placement covers, inches. */
+export function footprintIn(p: Placement, pt: PlantType) {
+  const n = plantCount(p, pt);
+  if (n <= 1) return pt.spreadIn / 2;
+  return clusterSpacing(pt) * 0.56 * Math.sqrt(n - 0.5) + pt.spreadIn / 2;
 }

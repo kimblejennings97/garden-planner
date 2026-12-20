@@ -2,14 +2,22 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import seed from "./data/garden-2026.json";
 import type { Garden } from "./types";
 import { clone } from "./model";
+import { migrate } from "./migrations";
 
 const KEY = "garden-planner:v1";
 export const seedGarden = () => clone(seed as unknown as Garden);
 
+/** Notes of the data updates applied to the saved garden when the app opened (shown once). */
+export let patchedOnLoad: string[] = [];
+
 function load(): Garden {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw) as Garden;
+    if (raw) {
+      const g = JSON.parse(raw) as Garden;
+      patchedOnLoad = migrate(g); // shared data updates go on top of your own copy
+      return g;
+    }
   } catch { /* fall through to seed */ }
   return seedGarden();
 }

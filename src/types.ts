@@ -86,7 +86,10 @@ export interface Tree {
   bareRadiusIn?: number;
 }
 
-export type AreaKind = "raised" | "in_ground" | "container" | "stock_tank" | "pots";
+export type AreaKind = "raised" | "in_ground" | "container" | "stock_tank" | "pots" | "pot";
+export type PotShape = "round" | "square";
+/** A single pot: its outline is kept in step with these (see potShape in model.ts). Height = raisedHeightIn. */
+export interface Pot { shape: PotShape; sizeIn: number; color: string }
 export type BedSurface = "dirt" | "mulch";
 export type Edging = "wood" | "concrete" | "brick" | "stone" | "metal" | "none";
 
@@ -101,6 +104,8 @@ export interface Area {
   /** What's on top of the soil. Missing = bare dirt. */
   surface?: BedSurface;
   raisedHeightIn?: number;
+  /** kind "pot": its shape, width and colour. */
+  pot?: Pot;
   location?: string;
   sunEst?: string;
   notes?: string;

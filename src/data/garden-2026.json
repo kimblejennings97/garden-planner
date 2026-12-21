@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "seedRevision": 14,
+  "seedRevision": 15,
   "name": "Springdale yard",
   "site": {
     "place": "Springdale, AR",
@@ -2112,7 +2112,7 @@
       "name": "Crape myrtle",
       "family": "Lythraceae",
       "spreadIn": 72,
-      "heightIn": 144,
+      "heightIn": 96,
       "perennial": true,
       "climber": false,
       "sun": "full",

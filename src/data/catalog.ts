@@ -281,7 +281,7 @@ add("weigela", "Weigela", "Caprifoliaceae", 60, 60, "full", "#e2387a", "shrub", 
 add("gardenia", "Gardenia ('Kleim's Hardy')", "Rubiaceae", 36, 30, "part", "#f8f6ee", "shrub", P([4], 1, 6, 1, 13, true), undefined, { leaf: "ovate", leafColor: ["#1f4a2a"], flower: "pompom" });
 add("sweetspire", "Virginia sweetspire", "Iteaceae", 48, 48, "part", "#f6f4ea", "shrub", P([3, 10], 4, 5, 1, 11), undefined, { leaf: "ovate", flower: "spike" });
 add("loropetalum", "Loropetalum", "Hamamelidaceae", 60, 60, "full", "#f25aa0", "shrub", P([4], 1, 3, 1, 13, true), undefined, { leaf: "ovate", leafColor: ["#4a1f3a"], flower: "burst" });
-add("rose_of_sharon", "Rose of Sharon (shrub)", "Malvaceae", 72, 120, "full", "#c87ad8", "shrub", P([3, 10], 5, 7, 3, 11), undefined, { leaf: "lobed", flower: "bowl", eye: "#8a1f4a" });
+add("rose_of_sharon", "Rose of Sharon (double white)", "Malvaceae", 72, 120, "full", "#fcfbf6", "shrub", P([3, 10], 5, 7, 3, 11), undefined, { leaf: "lobed" });
 
 // ================================================================ small trees
 group = "Small trees";

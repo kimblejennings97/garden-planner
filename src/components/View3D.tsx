@@ -6,8 +6,10 @@ import { Line, OrbitControls, Sky } from "@react-three/drei";
 import { tex, type TexName } from "../textures";
 import * as THREE from "three";
 import type { Area, Garden, Pt, Selection, Structure, Tree, Walkway } from "../types";
-import { areaMetrics, areaPolygon, clusterSpacing, clusterSpots, groundAt, isActive, plantCount, plantMap, season, selPoints, stones } from "../model";
-import { phaseOf } from "../calendar";
+import { areaMetrics, areaPolygon, clusterSpacing, clusterSpots, groundAt, isActive, plantCount, plantMap, season, stones } from "../model";
+import { autoPhase, phaseOf } from "../calendar";
+import { focusView } from "../focus3d";
+import { CATALOG_BY_ID } from "../data/catalog";
 import { buildCluster, buildPlant, buildTreeCrown, formOf, type ArchSupport, type PotRim } from "../plants3d";
 import type { Phase, Placement, PlantType } from "../types";
 import { bbox, dist, pointInPolygon, sample } from "../geometry";
@@ -277,12 +279,19 @@ function TreeMesh({ t, leaves, selected, onClick }: { t: Tree; leaves: boolean; 
   // a big crown moves slowly and stiffly; bare twigs barely flutter
   const crownWind = useMemo(() => windShader(y1, 0.3, inLeaf ? 0.7 : 0.15), [y1, inLeaf]);
   // fade the crown when you're looking at something underneath it
-  useFrame(({ controls }) => {
+  useFrame(({ camera, controls }) => {
     const c = controls as unknown as { target: THREE.Vector3 } | null;
     if (!mat.current || !c) return;
-    const dx = c.target.x - t.trunk.x * FT, dz = c.target.z - t.trunk.y * FT;
-    const under = Math.hypot(dx, dz) < R * 0.95;
-    const want = under ? 0.22 : 1;
+    // ...or through it: does the line of sight pass through the crown on the way there?
+    const tx = t.trunk.x * FT, tz = t.trunk.y * FT;
+    const under = Math.hypot(c.target.x - tx, c.target.z - tz) < R * 0.95;
+    let through = false;
+    for (let i = 0; i < 10 && !through; i++) {
+      const k = i / 10, y = camera.position.y + (c.target.y - camera.position.y) * k;
+      through = y > y0 && y < y1 && Math.hypot(camera.position.x + (c.target.x - camera.position.x) * k - tx, camera.position.z + (c.target.z - camera.position.z) * k - tz) < R * 0.95;
+    }
+    // layers of see-through leaves still add up to murk, so a crown in the way clears completely (its shadow stays)
+    const want = selected ? 1 : through ? 0 : under ? 0.22 : 1;
     const m = mat.current;
     m.opacity += (want - m.opacity) * 0.15;
     const see = m.opacity < 0.98;
@@ -297,11 +306,20 @@ function TreeMesh({ t, leaves, selected, onClick }: { t: Tree; leaves: boolean; 
       </mesh>
       {crown && (
         <mesh geometry={crown} castShadow receiveShadow>
-          <meshStandardMaterial ref={mat} vertexColors side={THREE.DoubleSide} roughness={0.9} {...crownWind} emissive={selected ? SEL : "#000000"} emissiveIntensity={selected ? 0.4 : 0} />
+          <meshStandardMaterial ref={mat} vertexColors side={THREE.DoubleSide} roughness={0.9} {...crownWind} emissive={selected ? SEL : "#000000"} emissiveIntensity={selected ? 0.08 : 0} />
         </mesh>
       )}
     </group>
   );
+}
+
+/** Yard shrubs kept in the trees list are recognised by name and drawn as the real plant. */
+const isRoseOfSharon = (t: Tree) => /rose of sharon|althea|hibiscus syriacus/i.test(t.name);
+/** Rose of Sharon: a leafy, many-stemmed shrub with white double flowers from July to September. */
+function RoseOfSharon({ t, month, selected, onClick }: { t: Tree; month: number; selected: boolean; onClick: (e: ThreeEvent<MouseEvent>) => void }) {
+  const p = useMemo<Placement>(() => ({ id: t.id, plantTypeId: "rose_of_sharon", areaId: "", at: t.trunk }), [t.id, t.trunk]);
+  const pt = useMemo<PlantType>(() => ({ ...CATALOG_BY_ID.get("rose_of_sharon")!.pt, color: "#fcfbf6", spreadIn: t.canopyRadius * 2, heightIn: t.canopyHeight }), [t.canopyRadius, t.canopyHeight]);
+  return <PlantMesh p={p} pt={pt} phase={autoPhase(p, pt, month)} base={0} winter={month <= 2 || month >= 11} selected={selected} onClick={onClick} />;
 }
 
 /** A text label drawn to a canvas texture; stays the same size on screen and is hidden behind buildings. */
@@ -437,8 +455,14 @@ function PlantMesh({ p, pt, phase, base, winter, arch, pot, selected, onClick }:
     <group position={pos}>
       <mesh geometry={geo} castShadow receiveShadow onClick={onClick}>
         <meshStandardMaterial vertexColors side={THREE.DoubleSide} roughness={0.72} metalness={0}
-          emissive={selected ? SEL : "#000000"} emissiveIntensity={selected ? 0.45 : 0} {...wind} />
+          emissive={selected ? SEL : "#000000"} emissiveIntensity={selected ? 0.015 : 0} {...wind} />
       </mesh>
+      {selected && ( // a ring on the ground marks it, so the plant keeps its own colours
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.12, 0]}>
+          <ringGeometry args={[r * 1.05, r * 1.05 + Math.max(0.08, r * 0.07), 48]} />
+          <meshBasicMaterial color={SEL} side={THREE.DoubleSide} />
+        </mesh>
+      )}
     </group>
   );
 }
@@ -507,29 +531,23 @@ function KeyPan({ W, H }: { W: number; H: number }) {
   return null;
 }
 
-/** Flies the camera to the selection when `focus` changes (keeps the current viewing direction). */
+/** Flies the camera to the selection when `focus` changes, looking outward from the middle of the yard. */
 function FocusRig({ g, year, sel, focus }: { g: Garden; year: number; sel: Selection | null; focus: number }) {
-  const { camera, controls } = useThree() as unknown as { camera: THREE.PerspectiveCamera; controls: { target: THREE.Vector3; update: () => void } | null };
+  const { camera, controls } = useThree() as unknown as { camera: THREE.PerspectiveCamera; controls: (THREE.EventDispatcher<{ start: object }> & { target: THREE.Vector3; update: () => void }) | null };
   const goal = useRef<{ t: THREE.Vector3; c: THREE.Vector3 } | null>(null);
   useEffect(() => {
     if (!focus || !sel || !controls) return;
-    const pts = selPoints(g, sel, year);
-    if (!pts.length) return;
-    const b = bbox(pts);
-    const t = new THREE.Vector3(((b.minX + b.maxX) / 2) * FT, 1, ((b.minY + b.maxY) / 2) * FT);
-    const tree = sel.kind === "tree" ? g.trees.find((x) => x.id === sel.id) : undefined;
-    const size = Math.max(b.w * FT, b.h * FT, 4, tree ? tree.canopyRadius * FT : 0);
-    // look from the yard side, back toward the house, so the house doesn't block the view
-    const house = g.structures.find((x) => x.kind === "house");
-    let dir = camera.position.clone().sub(controls.target).setY(0).normalize();
-    if (house) {
-      const hb = bbox(house.outline);
-      const away = new THREE.Vector3(t.x - ((hb.minX + hb.maxX) / 2) * FT, 0, t.z - ((hb.minY + hb.maxY) / 2) * FT);
-      if (away.lengthSq() > 1) dir = away.normalize();
-    }
-    dir.setY(0.85).normalize();
-    goal.current = { t, c: t.clone().add(dir.multiplyScalar(Math.min(120, size * 1.6 + 6))) };
+    const now = camera.position.clone().sub(controls.target);
+    const view = focusView(g, sel, year, [now.x, now.z]);
+    if (view) goal.current = { t: new THREE.Vector3(...view.target), c: new THREE.Vector3(...view.cam) };
   }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
+  // taking hold of the view stops the flight
+  useEffect(() => {
+    if (!controls) return;
+    const stop = () => { goal.current = null; };
+    controls.addEventListener("start", stop);
+    return () => controls.removeEventListener("start", stop);
+  }, [controls]);
   useFrame(() => {
     const gl = goal.current;
     if (!gl || !controls) return;
@@ -645,7 +663,9 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
       })}
       {g.trees.map((t) => (
         <group key={t.id} position={[0, gnd(t.trunk), 0]}>
-          <TreeMesh t={t} leaves={leaves} selected={isSel("tree", t.id)} onClick={pick({ kind: "tree", id: t.id })} />
+          {isRoseOfSharon(t)
+            ? <RoseOfSharon t={t} month={month} selected={isSel("tree", t.id)} onClick={pick({ kind: "tree", id: t.id })} />
+            : <TreeMesh t={t} leaves={leaves} selected={isSel("tree", t.id)} onClick={pick({ kind: "tree", id: t.id })} />}
         </group>
       ))}
       {(g.water ?? []).map((w) => (

@@ -46,6 +46,14 @@ export const PATCHES: Patch[] = [
       }
     },
   },
+  {
+    rev: 15,
+    note: "Crape myrtles are 8 ft bushes, not 12 ft trees",
+    apply(g) {
+      const c = g.plants.find((p) => p.id === "crape_myrtle");
+      if (c && c.heightIn === 144) c.heightIn = 96; // leave it if you've set your own height
+    },
+  },
 ];
 
 const centerOf = (a: Area) => {

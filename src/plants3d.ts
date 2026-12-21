@@ -13,7 +13,7 @@ import { formOf, type Form } from "./forms";
 import { CATALOG, type CatalogLook, type FlowerHint } from "./data/catalog";
 export { formOf, type Form };
 
-type LeafShape = "lobed" | "ovate" | "lance" | "strap" | "heart" | "round" | "petal" | "ray" | "thread" | "tri" | "paddle" | "grass" | "recurve" | "eye";
+type LeafShape = "lobed" | "ovate" | "lance" | "strap" | "heart" | "round" | "petal" | "ray" | "thread" | "tri" | "paddle" | "grass" | "recurve" | "eye" | "rose";
 
 /** Leaf shape per plant (unknown plants get "ovate"). */
 const LEAF_OF: Record<string, LeafShape> = {
@@ -77,6 +77,7 @@ const SPECS: Record<LeafShape, LeafSpec> = {
   paddle: { w: (t) => 0.24 * Math.pow(Math.sin(PI * t), 0.7), seg: 7, fold: 0.15, arch: 0.22 },
   petal: { w: (t) => 0.3 * Math.pow(Math.sin(PI * Math.pow(t, 0.65)), 0.8), seg: 5, fold: 0.45, arch: -0.05 },
   eye: { w: (t) => 0.42 * Math.pow(Math.sin(PI * Math.pow(t, 0.6)), 0.7), seg: 5, fold: 0.25, arch: 0.02, tone: (t) => (t < 0.22 ? 1 : 0) },
+  rose: { w: (t) => 0.5 * Math.pow(Math.sin(PI * Math.pow(t, 1.5) * 0.97), 0.5), seg: 5, fold: 0.22, arch: 0.14 }, // broad and round-tipped, edges cupped
   ray: { w: (t) => 0.1 * Math.pow(Math.sin(PI * Math.pow(t, 0.45)), 0.45), seg: 4, fold: 0.12, arch: 0.08 },
   recurve: { w: (t) => 0.17 * Math.pow(Math.sin(PI * t), 0.7), seg: 6, fold: 0.25, arch: 0.6 },
   thread: { w: () => 0.03, seg: 4, fold: 0, arch: 0.3 },
@@ -293,6 +294,19 @@ function pompom(k: Kit, at: V3, r: number, col: THREE.Color, inner: THREE.Color,
     }
   }
 }
+/** Double, rose-like flower facing `yaw`: broad open outer petals around a cupped, crowded centre. */
+function rose(k: Kit, at: V3, r: number, col: THREE.Color, heart: THREE.Color, tilt: number, yaw: number) {
+  const qb = faceQ(k, tilt, yaw);
+  // [petals, how closed, length, width, colour toward the heart]
+  for (const [n, close, len, w, t] of [[6, 0.15, 1, 1.1, 0], [6, 0.5, 0.82, 0.95, 0.12], [5, 0.85, 0.64, 0.8, 0.3], [4, 1.15, 0.5, 0.6, 0.6]]) {
+    const c = col.clone().lerp(heart, t);
+    for (let i = 0; i < n; i++) {
+      const a = ((i + close) / n) * PI * 2 + k.u(-0.12, 0.12);
+      k.local(leafGeo("rose"), c.clone().offsetHSL(0, 0, k.u(-0.03, 0.01)), at, qb, V(0, 0, 0),
+        qy(a).multiply(qx(-close + k.u(-0.08, 0.08))), [r * w, r, r * len]);
+    }
+  }
+}
 /** Bowl or saucer of broad petals (tulip cup, crocus, hibiscus, hollyhock, petunia...). */
 function bowl(k: Kit, at: V3, r: number, col: THREE.Color, opts: { n?: number; open?: number; tilt?: number; eye?: THREE.Color; shape?: LeafShape; width?: number; twoRings?: boolean } = {}) {
   const qb = faceQ(k, opts.tilt ?? 0, k.u(0, 6.28));
@@ -417,7 +431,9 @@ export function buildPlant(pt: PlantType, look: PlantLook): THREE.BufferGeometry
   const month = look.month ?? 7;
   const winter = month <= 2 || month >= 11;
 
-  const size = { planted: 0.22, young: 0.45, growing: 0.8, bloom: 1, fading: 0.92, dormant: 1 }[phase as "bloom"] ?? 1;
+  // an established woody plant keeps its size all season; only its leaves and flowers change
+  const woody = (form === "tree" || form === "shrub") && (phase === "young" || phase === "growing" || phase === "fading");
+  const size = woody ? 1 : { planted: 0.22, young: 0.45, growing: 0.8, bloom: 1, fading: 0.92, dormant: 1 }[phase as "bloom"] ?? 1;
   const R = fullR * size, H = fullH * size;
   const own = C(pt.color ?? "#e57373");
   const lc = LEAF_COLORS[pt.id];
@@ -647,6 +663,15 @@ export function buildPlant(pt: PlantType, look: PlantLook): THREE.BufferGeometry
         if (flowers) for (let i = 0; i < 5; i++) umbel(k, () => C("#f4efe0"), [k.u(-R, R) * 0.5, H * k.u(0.85, 1), k.u(-R, R) * 0.5], 0.15, 14, 0.02);
         break;
       }
+      if (pt.id === "rose_of_sharon") { // upright, many stems, leafy almost to the ground
+        bushy(k, C("#8a7a66"), leafCol, R, H, leafShape, 0.34);
+        if (flowers) for (let i = 0, nf = Math.round(R * H * 2.6); i < nf; i++) {
+          const a = i * 2.4 + k.u(-0.4, 0.4), t = k.u(0.2, 0.98);
+          const d = R * bushWidth(t) * k.u(1.02, 1.12);
+          rose(k, [Math.cos(a) * d, H * t, Math.sin(a) * d], k.u(0.2, 0.26), flowerCol(), C("#f3ecc4"), t > 0.85 ? k.u(0.2, 0.8) : k.u(0.9, 1.3), out(a));
+        }
+        break;
+      }
       for (let i = 0; i < 6; i++) {
         const a = k.u(0, 6.28);
         k.curve(BARK, [Math.cos(a) * R * 0.1, 0, Math.sin(a) * R * 0.1], [Math.cos(a) * R * 0.5, H * 0.65, Math.sin(a) * R * 0.5], [0, 0, 0], Math.max(0.02, R * 0.03), 2);
@@ -665,10 +690,18 @@ export function buildPlant(pt: PlantType, look: PlantLook): THREE.BufferGeometry
       break;
     }
     case "tree": {
-      const cm = pt.id === "crape_myrtle";
-      const trunks = cm ? 4 : 1;
-      const crownBase = H * (cm ? 0.4 : 0.35);
-      const barkCol = cm ? C("#a8907a") : C("#4f4038");
+      if (pt.id === "crape_myrtle") { // grown as a big bush: many stems, leaves to the ground, flower heads all over
+        bushy(k, C("#a8907a"), leafCol, R, H, leafShape, 0.32);
+        if (flowers) for (let i = 0, nf = Math.round(R * H * 2.4); i < nf; i++) {
+          const a = i * 2.4 + k.u(-0.4, 0.4), t = 1 - 0.65 * k.u() * k.u(0.3, 1);
+          const d = R * bushWidth(t) * k.u(0.85, 1.05);
+          panicle(k, flowerCol, [Math.cos(a) * d, H * t - 0.15, Math.sin(a) * d], 0.65, 0.3);
+        }
+        break;
+      }
+      const trunks = 1;
+      const crownBase = H * 0.35;
+      const barkCol = C("#4f4038");
       for (let i = 0; i < trunks; i++) {
         const a = (i / trunks) * 6.28 + k.u(-0.3, 0.3), lean = trunks > 1 ? R * 0.3 : 0;
         const b: V3 = [Math.cos(a) * 0.12 * (trunks > 1 ? 1 : 0), 0, Math.sin(a) * 0.12 * (trunks > 1 ? 1 : 0)];
@@ -696,14 +729,10 @@ export function buildPlant(pt: PlantType, look: PlantLook): THREE.BufferGeometry
             }
           }
         }
-      } else leafyCrown(k, leafCol, R, H, crownBase, phase === "planted" ? 5 : cm ? 22 : 16, leafShape, Math.max(0.16, R * 0.1), true);
-      if (flowers && !cm && CAT_LOOK.has(pt.id)) for (let i = 0; i < 70; i++) { // blossoms over the outside of the crown
+      } else leafyCrown(k, leafCol, R, H, crownBase, phase === "planted" ? 5 : 16, leafShape, Math.max(0.16, R * 0.1), true);
+      if (flowers && CAT_LOOK.has(pt.id)) for (let i = 0; i < 70; i++) { // blossoms over the outside of the crown
         const a = k.u(0, 6.28), up = k.u(-0.1, 1), rr = R * (0.7 + 0.3 * Math.sqrt(k.u())) * Math.sqrt(1 - up * up * 0.7);
         k.ball(flowerCol(), [Math.cos(a) * rr, crownBase + (H - crownBase) * (0.35 + up * 0.55), Math.sin(a) * rr], Math.max(0.06, R * 0.025));
-      }
-      if (flowers && cm) for (let i = 0; i < 26; i++) {
-        const a = k.u(0, 6.28), up = k.u(0, 1), rr = R * (0.6 + 0.35 * Math.sqrt(k.u())) * Math.sqrt(1 - up * up * 0.6);
-        panicle(k, flowerCol, [Math.cos(a) * rr, crownBase + (H - crownBase) * (0.45 + up * 0.5), Math.sin(a) * rr], 0.6, 0.22);
       }
       break;
     }
@@ -943,15 +972,36 @@ function leafyCrown(k: Kit, col: () => THREE.Color, R: number, H: number, y0: nu
     }
   }
 }
+/** Outline of a big bush: how wide it is (0..1) at height t (0 = ground, 1 = top). Fullest above the middle. */
+const bushWidth = (t: number) => Math.sqrt(Math.max(0.02, 1 - Math.pow(Math.abs(t - 0.58) / (t > 0.58 ? 0.47 : 0.72), 2.4)));
+/** A dense bush of many stems from the ground, clothed in leaves nearly to the base. */
+function bushy(k: Kit, bark: THREE.Color, col: () => THREE.Color, R: number, H: number, shape: LeafShape, leafLen: number) {
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * 6.28 + k.u(-0.3, 0.3), d = R * k.u(0.25, 0.65);
+    k.curve(bark, [Math.cos(a) * R * 0.12, 0, Math.sin(a) * R * 0.12], [Math.cos(a) * d, H * k.u(0.6, 0.85), Math.sin(a) * d], [Math.cos(a) * R * 0.1, 0, Math.sin(a) * R * 0.1], Math.max(0.02, H * 0.005), 3);
+  }
+  // dark inside, so you can't see straight through it
+  for (let i = 0; i < 40; i++) {
+    const t = 0.14 + (i / 39) * 0.72, a = i * 2.4, w = R * bushWidth(t), s = Math.max(0.1, w * 0.3);
+    k.add(BALL, col().multiplyScalar(0.62), [Math.cos(a) * w * 0.4, H * t, Math.sin(a) * w * 0.4], [k.u(0, 3), k.u(0, 6), 0], [s, s * 0.8, s]);
+  }
+  const n = Math.min(3400, Math.round((R * H * 12) / (leafLen * leafLen)));
+  for (let i = 0; i < n; i++) {
+    const t = k.u(0.05, 1), a = k.u(0, 6.28), rr = 0.62 + 0.38 * Math.sqrt(k.u());
+    const lump = 1 + 0.1 * Math.sin(a * 5 + t * 9) + 0.06 * Math.sin(a * 3 - t * 14); // branches poke out unevenly
+    const d = R * bushWidth(t) * rr * lump;
+    k.leaf(col().multiplyScalar(0.55 + 0.5 * rr * (0.75 + 0.25 * t)), [Math.cos(a) * d, H * t, Math.sin(a) * d], out(a) + k.u(-1.1, 1.1), k.u(-0.3, 1.1) - (t > 0.85 ? 0.4 : 0), leafLen * k.u(0.8, 1.25), 1.2, shape, undefined, true);
+  }
+}
 /** Winter: bare branches. */
 function bareWood(k: Kit, R: number, H: number, form: Form, id: string) {
   const cm = id === "crape_myrtle";
-  const trunks = form === "shrub" ? 6 : cm ? 4 : 3;
+  const trunks = cm || id === "rose_of_sharon" ? 10 : form === "shrub" ? 6 : 3;
   const col = cm ? C("#a8907a") : BARK;
   for (let i = 0; i < trunks; i++) {
     const a = (i / trunks) * 6.28 + k.u(-0.4, 0.4);
     const top: V3 = [Math.cos(a) * R * 0.6, H * k.u(0.7, 1), Math.sin(a) * R * 0.6];
-    k.curve(col, [0, 0, 0], top, [Math.cos(a) * R * 0.1, 0, Math.sin(a) * R * 0.1], form === "tree" ? Math.max(0.04, H * 0.012) : 0.025);
+    k.curve(col, [0, 0, 0], top, [Math.cos(a) * R * 0.1, 0, Math.sin(a) * R * 0.1], form === "tree" && !cm ? Math.max(0.04, H * 0.012) : Math.max(0.025, H * 0.004));
     for (let j = 0; j < 4; j++) {
       const b = a + k.u(-0.9, 0.9);
       const from: V3 = [top[0] * k.u(0.6, 0.85), top[1] * k.u(0.65, 0.85), top[2] * k.u(0.6, 0.85)];

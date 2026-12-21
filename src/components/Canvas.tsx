@@ -1,4 +1,4 @@
-import { useEffect, useRef, type PointerEvent as RPE, type RefObject } from "react";
+import { useEffect, useRef, useState, type PointerEvent as RPE, type RefObject } from "react";
 import type { Area, Garden, PathNode, Pt, Selection, Structure, Walkway, WaterLine } from "../types";
 import type { GardenStore } from "../store";
 import {
@@ -6,7 +6,7 @@ import {
   smoothNode, snapPt, sub,
 } from "../geometry";
 import {
-  areaAt, areaMetrics, clone, isActive, plantMap, season, selNodes, setSelNodes, stones, transformSel, uid,
+  areaAt, areaMetrics, clone, ensurePlant, isActive, plantMap, season, selNodes, setSelNodes, stones, transformSel, uid,
   type Warning, clusterSpacing, clusterSpots, footprintIn, plantCount,
 } from "../model";
 import { fmtLen } from "../format";
@@ -16,7 +16,8 @@ import { PHASE_SCALE, isGhost, phaseColor, phaseOf } from "../calendar";
 export interface View { tx: number; ty: number; s: number } // screen = world * s + t
 
 type Drag =
-  | { type: "pan"; sx: number; sy: number; tx: number; ty: number; moved: boolean }
+  /** `pick`: what to select if the pointer comes up without moving (a click on something not yet selected). */
+  | { type: "pan"; sx: number; sy: number; tx: number; ty: number; moved: boolean; pick?: Selection }
   | { type: "move"; sel: Selection; start: Pt; base: Garden; moved: boolean; sx: number; sy: number }
   | { type: "node"; sel: Selection; index: number; part: "p" | "in" | "out"; start: Pt; base: Garden; moved: boolean; sx: number; sy: number }
   | { type: "pinch"; d0: number; mid0: Pt; view: View };
@@ -25,7 +26,8 @@ interface Props {
   store: GardenStore;
   year: number;
   sel: Selection | null;
-  setSel: (s: Selection | null) => void;
+  /** `zoom: false`: select without flying the view to it. */
+  setSel: (s: Selection | null, opts?: { zoom?: boolean }) => void;
   snap: number; // 0 = off
   warnings: Warning[];
   view: View;
@@ -80,6 +82,14 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const v = viewRef.current;
+      // two-finger scroll on a touchpad pans (small, fractional or sideways deltas); a mouse wheel
+      // (whole notches) and touchpad pinch (ctrlKey) zoom. Shift + wheel pans sideways.
+      const touchpad = !e.ctrlKey && e.deltaMode === 0 && (e.deltaX !== 0 || !Number.isInteger(e.deltaY) || Math.abs(e.deltaY) < 40);
+      if (touchpad || e.shiftKey) {
+        const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX, dy = e.shiftKey && !e.deltaX ? 0 : e.deltaY;
+        setView({ s: v.s, tx: v.tx - dx, ty: v.ty - dy });
+        return;
+      }
       const r = el.getBoundingClientRect();
       const mx = e.clientX - r.left, my = e.clientY - r.top;
       const k = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015));
@@ -91,32 +101,70 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
     return () => el.removeEventListener("wheel", onWheel);
   }, [svgRef, setView]);
 
+  // hold Space to pan by dragging anywhere (like most drawing apps)
+  const space = useRef(false);
+  const [grab, setGrab] = useState(false);
+  useEffect(() => {
+    const typing = (e: KeyboardEvent) => { const t = e.target as HTMLElement; return t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT"; };
+    const visible = () => (svgRef.current?.getBoundingClientRect().width ?? 0) > 0 && getComputedStyle(svgRef.current!.parentElement!).visibility !== "hidden";
+    const down = (e: KeyboardEvent) => {
+      if (typing(e) || !visible()) return;
+      if (e.code === "Space") { e.preventDefault(); if (!space.current) { space.current = true; setGrab(true); } return; }
+      const step = e.shiftKey ? 240 : 80;
+      const d = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
+      if (d && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        const v = viewRef.current;
+        setView({ s: v.s, tx: v.tx + d[0], ty: v.ty + d[1] });
+      }
+    };
+    const up = (e: KeyboardEvent) => { if (e.code === "Space") { space.current = false; setGrab(false); } };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
+  }, [svgRef, setView]);
+
   // ---------- pointer handling ----------
+  const startPan = (e: RPE, pick?: Selection) => {
+    const v = viewRef.current;
+    drag.current = { type: "pan", sx: e.clientX, sy: e.clientY, tx: v.tx, ty: v.ty, moved: false, pick };
+  };
   const onDownCapture = (e: RPE) => {
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     svgRef.current?.setPointerCapture(e.pointerId);
     if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
       drag.current = { type: "pinch", d0: dist(a, b), mid0: mul(add(a, b), 0.5), view: viewRef.current };
+      return;
+    }
+    // middle or right button, or Space held: pan from anywhere, even on top of a bed
+    if (e.button === 1 || e.button === 2 || space.current) {
+      e.stopPropagation();
+      e.preventDefault();
+      startPan(e);
     }
   };
   const multi = () => pointers.current.size > 1;
 
+  const isSelected = (t: Selection) => !!sel && sel.kind === t.kind && sel.id === t.id;
   const startMove = (e: RPE, target: Selection) => {
     e.stopPropagation();
     if (multi()) return;
-    setSel(target);
+    // big things (beds, the house, fences, trees...) only move once they're selected: dragging one
+    // that isn't selected pans the view, and a click selects it. Plants can be dragged straight away.
+    if (!isSelected(target) && target.kind !== "placement") { startPan(e, target); return; }
+    if (!isSelected(target)) setSel(target, { zoom: false });
     drag.current = { type: "move", sel: target, start: toWorld(e.clientX, e.clientY), base: store.ref.current, moved: false, sx: e.clientX, sy: e.clientY };
   };
   const startNode = (e: RPE, index: number, part: "p" | "in" | "out") => {
     e.stopPropagation();
     if (multi() || !sel) return;
-    setSel({ ...sel, node: index });
+    setSel({ ...sel, node: index }, { zoom: false });
     drag.current = { type: "node", sel: { ...sel, node: index }, index, part, start: toWorld(e.clientX, e.clientY), base: store.ref.current, moved: false, sx: e.clientX, sy: e.clientY };
   };
   const onBgDown = (e: RPE) => {
     if (multi()) return;
-    drag.current = { type: "pan", sx: e.clientX, sy: e.clientY, tx: view.tx, ty: view.ty, moved: false };
+    startPan(e);
   };
 
   const onMove = (e: RPE) => {
@@ -178,7 +226,9 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
   const onUp = (e: RPE) => {
     pointers.current.delete(e.pointerId);
     const d = drag.current;
-    if (d?.type === "pan" && !d.moved) setSel(null);
+    if (d?.type === "pan" && !d.moved && e.button === 0) setSel(d.pick ?? null);
+    // a plant that was clicked (not dragged): now fly to it
+    if (d?.type === "move" && !d.moved && d.sel.kind === "placement") setSel(d.sel);
     if (d?.type === "pinch") { drag.current = null; return; }
     if (pointers.current.size === 0) drag.current = null;
   };
@@ -190,10 +240,11 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
     const at = round1(toWorld(e.clientX, e.clientY));
     const id = uid("p");
     store.commit((gg) => {
+      if (!ensurePlant(gg, plantTypeId)) return;
       const sn = season(gg, year) ?? (gg.seasons.push({ year, placements: [] }), season(gg, year)!);
       sn.placements.push({ id, plantTypeId, at, areaId: areaAt(gg, year, at)?.id ?? "" });
     });
-    setSel({ kind: "placement", id });
+    setSel({ kind: "placement", id }, { zoom: false });
   };
 
   // double-click a selected outline to add a node there
@@ -206,7 +257,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
     const near = nearestOnPath(info.nodes, info.closed, w);
     if (near.d > 12 * px + 6) return;
     store.commit((gg) => setSelNodes(gg, sel, insertNode(info.nodes, info.closed, near.seg, near.t)));
-    setSel({ ...sel, node: near.seg + 1 });
+    setSel({ ...sel, node: near.seg + 1 }, { zoom: false });
   };
   const onNodeDbl = (e: React.MouseEvent, i: number) => {
     e.stopPropagation();
@@ -330,7 +381,8 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
   return (
     <svg
       ref={svgRef}
-      className="canvas"
+      className={"canvas" + (grab ? " grab" : "")}
+      onContextMenu={(e) => e.preventDefault()}
       xmlns="http://www.w3.org/2000/svg"
       onPointerDownCapture={onDownCapture}
       onPointerDown={onBgDown}

@@ -235,3 +235,10 @@ button.primary:disabled { opacity: 0.5; }
 .layoutrow .lname { flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 2px; }
 .layoutrow .lname input { font-weight: 600; }
 .layoutrow .lbtns { display: flex; gap: 4px; }
+.canvas.grab, .canvas.grab * { cursor: grab !important; }
+.zoombtns { position: absolute; right: 12px; bottom: 44px; display: flex; flex-direction: column; gap: 4px; z-index: 5; }
+.zoombtns button { width: 34px; height: 34px; padding: 0; font-size: 18px; line-height: 1; background: #fff; border: 1px solid #c9d3bf; border-radius: 8px; box-shadow: 0 1px 4px #0002; }
+.zoombtns button:disabled { opacity: 0.4; }
+.libfilters { display: flex; gap: 6px; margin: 6px 0; }
+.libfilters select { flex: 1; min-width: 0; }
+.libhead { margin: 12px 0 2px; font-size: 13px; position: sticky; top: 0; background: #fff; padding: 4px 0; z-index: 1; }

@@ -5,6 +5,7 @@ import { Canvas } from "@react-three/fiber";
 import { OrbitControls, Sky } from "@react-three/drei";
 import * as THREE from "three";
 import seed from "../data/garden-2026.json";
+import { CATALOG } from "../data/catalog";
 import type { Garden, Phase, PlantType } from "../types";
 import { buildPlant } from "../plants3d";
 import { PHASE_LABEL } from "../calendar";
@@ -32,8 +33,11 @@ function Specimen({ pt, phase, winter, x, z }: { pt: PlantType; phase: Phase; wi
 
 export default function PlantGallery() {
   const only = (new URLSearchParams(location.search).get("gallery") ?? "").split(",").filter(Boolean);
-  const all = (seed as unknown as Garden).plants;
-  const plants = only.length ? all.filter((p) => only.includes(p.id)) : all;
+  // ?gallery=catalog:Shrubs shows one group of the zone 7a catalog
+  const all = [...(seed as unknown as Garden).plants, ...CATALOG.map((c) => c.pt)];
+  const group = only[0]?.startsWith("catalog:") ? decodeURIComponent(only[0].slice(8)) : "";
+  const plants = group ? CATALOG.filter((c) => c.group === group).map((c) => c.pt)
+    : only.length ? all.filter((p) => only.includes(p.id)) : (seed as unknown as Garden).plants;
   const [phase, setPhase] = useState<Phase>("bloom");
   const [winter, setWinter] = useState(false);
   const cols = Math.min(8, plants.length);

@@ -1,6 +1,7 @@
 // Planting calendar + growth phases. Month precision (1–12), with an optional week on plantings.
 // Zone 7a (Springdale, AR): last frost ~mid-April, first frost ~late October.
 import type { Phase, Placement, PlantCalendar, PlantType } from "./types";
+import { CATALOG } from "./data/catalog";
 
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -98,6 +99,11 @@ export const INDOOR_WEEKS: Record<string, number> = {
   hollyhock: 8, milkweed: 8, bee_balm: 8, black_eyed_susan: 8, balloon_flower: 8, red_clover: 0,
 };
 export const GENERIC_INDOOR_WEEKS = 6;
+// the zone 7a plant catalog brings its own calendars
+for (const c of CATALOG) {
+  DEFAULT_CALENDARS[c.pt.id] ??= c.cal;
+  if (c.indoor != null) INDOOR_WEEKS[c.pt.id] ??= c.indoor;
+}
 
 /** The calendar a plant uses: its own edits, else the built-in default, else a generic guess. */
 export function calendarFor(pt: PlantType): PlantCalendar {

@@ -5,6 +5,16 @@ import {
 } from "./geometry";
 
 import { formOf } from "./forms";
+import { CATALOG_BY_ID } from "./data/catalog";
+
+/** Make sure a layout has plant `id` in its own list, copying it from the zone 7a catalog if needed. */
+export function ensurePlant(g: Garden, id: string): boolean {
+  if (g.plants.some((p) => p.id === id)) return true;
+  const c = CATALOG_BY_ID.get(id);
+  if (!c) return false;
+  g.plants.push(structuredClone(c.pt));
+  return true;
+}
 
 export const uid = (prefix: string) => prefix + Math.random().toString(36).slice(2, 9);
 export const clone = <T,>(x: T): T => structuredClone(x);

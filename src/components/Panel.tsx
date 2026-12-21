@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Area, Fence, Garden, PathNode, Placement, WaterLine, PlantType, Result, Selection, Structure, Tree, Walkway } from "../types";
 import type { GardenStore } from "../store";
 import {
-  areaMetrics, deleteSel, duplicateSel, isActive, newPlantType, pathLength, plantMap, resizeSel, rotateSel, season,
+  areaMetrics, ensurePlant, deleteSel, duplicateSel, isActive, newPlantType, pathLength, plantMap, resizeSel, rotateSel, season,
   selNodes, selPoints, setSelNodes, stones, transformSel, type Warning, POT_COLORS, clusterSpacing, clusters, footprintIn, potShape,
 } from "../model";
 import { bbox, isSmooth, polylineLength, round1, smoothNode } from "../geometry";
@@ -15,6 +15,7 @@ import {
   indoorWeeksOf, plantMonthOf, seedable, sowOf, suggestedSow, weeksBetween,
 } from "../calendar";
 import { PhaseStrip } from "./PhaseStrip";
+import { CATALOG, CATALOG_GROUPS, type CatalogGroup } from "../data/catalog";
 
 interface Props {
   store: GardenStore;
@@ -542,8 +543,8 @@ function Overview({ g, year }: { g: Garden; year: number }) {
       {est > 0 && <p className="muted">{est} beds are dashed: their size or position is still an estimate. Click one to fix its size.</p>}
       <h4>Getting around</h4>
       <ul className="help">
-        <li>Drag empty space to pan; scroll or pinch to zoom.</li>
-        <li>Click a bed, structure, tree, fence or plant to select it; drag to move.</li>
+        <li>Drag anywhere to pan (or two-finger scroll, arrow keys, right-drag, or hold Space). Scroll or pinch to zoom, or use the + − buttons.</li>
+        <li>Click a bed, structure, tree, fence or plant to select it and zoom to it. Drag a selected thing to move it. Plants can be dragged right away.</li>
         <li>Selected beds and paths show their points: drag points and round handles to make curves.</li>
         <li>Drag plants from the <b>Plants</b> tab onto a bed.</li>
         <li>Keys: Delete, Ctrl+D duplicate, Ctrl+Z / Ctrl+Y, Esc.</li>
@@ -553,19 +554,35 @@ function Overview({ g, year }: { g: Garden; year: number }) {
 }
 
 // ---------------------------------------------------------------- plants
+const SUN_LABEL = { full: "full sun", part: "part sun", shade: "shade" } as const;
+type Shelf = "mine" | "all" | CatalogGroup;
+
 function PlantLibrary({ store, year, sel, setSel, setTab }: Props) {
   const g = store.garden;
   const [q, setQ] = useState("");
-  const list = [...g.plants]
-    .filter((p) => !q || (p.name + " " + p.family).toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const [shelf, setShelf] = useState<Shelf>("all");
+  const [sun, setSun] = useState<"" | PlantType["sun"]>("");
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const match = (p: PlantType, group = "") => (!sun || p.sun === sun) && words.every((w) => (p.name + " " + p.family + " " + group).toLowerCase().includes(w));
+  const mine = new Set(g.plants.map((p) => p.id));
+  const list = shelf === "mine" || shelf === "all" ? [...g.plants].filter((p) => match(p)).sort((a, b) => a.name.localeCompare(b.name)) : [];
+  // catalog plants not yet in this layout, by group
+  const more = shelf === "mine" ? [] : CATALOG_GROUPS.filter((gr) => shelf === "all" || shelf === gr).map((gr) => ({
+    group: gr,
+    items: CATALOG.filter((c) => c.group === gr && !mine.has(c.pt.id) && match(c.pt, gr)).sort((a, b) => a.pt.name.localeCompare(b.pt.name)),
+  })).filter((x) => x.items.length);
   const selArea = sel?.kind === "area" ? g.areas.find((a) => a.id === sel.id) : undefined;
+  const showPlant = (id: string) => {
+    if (!mine.has(id)) store.commit((gg) => { ensurePlant(gg, id); });
+    setSel({ kind: "plant", id }); setTab("details");
+  };
   const addTo = (pt: PlantType) => {
     if (!selArea) return;
     const c = areaMetrics(selArea).center;
     const id = "p" + Math.random().toString(36).slice(2, 9);
     const n = season(g, year)?.placements.filter((p) => p.areaId === selArea.id).length ?? 0;
     store.commit((gg) => {
+      ensurePlant(gg, pt.id);
       const sn = season(gg, year) ?? (gg.seasons.push({ year, placements: [] }), season(gg, year)!);
       sn.placements.push({ id, plantTypeId: pt.id, areaId: selArea.id, at: round1({ x: c.x + (n % 3) * 6, y: c.y + (n % 3) * 6 }) });
     });
@@ -573,7 +590,21 @@ function PlantLibrary({ store, year, sel, setSel, setTab }: Props) {
   return (
     <div>
       <input className="search" placeholder="Search plants or families…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="libfilters">
+        <select value={shelf} onChange={(e) => setShelf(e.target.value as Shelf)} aria-label="Which plants">
+          <option value="all">All plants</option>
+          <option value="mine">In this layout ({g.plants.length})</option>
+          {CATALOG_GROUPS.map((gr) => <option key={gr} value={gr}>{gr}</option>)}
+        </select>
+        <select value={sun} onChange={(e) => setSun(e.target.value as typeof sun)} aria-label="Sun">
+          <option value="">Any light</option>
+          <option value="full">Full sun</option>
+          <option value="part">Part sun</option>
+          <option value="shade">Shade</option>
+        </select>
+      </div>
       <p className="hint">{selArea ? <>Tap <b>+</b> to add to <b>{selArea.code} {selArea.name}</b>, or drag onto the map.</> : "Drag a plant onto the map. (Select a bed first to get + buttons, handy on a phone.)"}</p>
+      {list.length > 0 && shelf === "all" && <h4 className="libhead">In this layout</h4>}
       <ul className="library">
         {list.map((p) => (
           <li key={p.id} draggable onDragStart={(e) => { e.dataTransfer.setData("text/plant", p.id); e.dataTransfer.effectAllowed = "copy"; }}>
@@ -586,6 +617,27 @@ function PlantLibrary({ store, year, sel, setSel, setTab }: Props) {
           </li>
         ))}
       </ul>
+      {more.map(({ group, items }) => (
+        <div key={group}>
+          <h4 className="libhead">{group} <span className="muted small">· grows in zone 7a</span></h4>
+          <ul className="library">
+            {items.map(({ pt: p }) => {
+              const cal = calendarFor(p);
+              return (
+                <li key={p.id} draggable onDragStart={(e) => { e.dataTransfer.setData("text/plant", p.id); e.dataTransfer.effectAllowed = "copy"; }}>
+                  <i style={{ background: p.color, width: Math.min(28, 8 + p.spreadIn / 3), height: Math.min(28, 8 + p.spreadIn / 3) }} />
+                  <div className="lname" onClick={() => showPlant(p.id)} title="Add to this layout's plants and show its details">
+                    <b>{p.name}</b>
+                    <span>{SUN_LABEL[p.sun]} · {fmtLen(p.spreadIn)} wide, {fmtLen(p.heightIn)} tall · plant {fmtMonths(cal.plantMonths)}{p.perennial ? " · perennial" : ""}</span>
+                  </div>
+                  {selArea && <button onClick={() => addTo(p)} title={`Add to ${selArea.code}`}>+</button>}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+      {!list.length && !more.length && <p className="muted">No plants match.</p>}
       <div className="btns">
         <button onClick={() => { const p = newPlantType(); store.commit((gg) => { gg.plants.push(p); }); setSel({ kind: "plant", id: p.id }); setTab("details"); }}>New plant type</button>
       </div>

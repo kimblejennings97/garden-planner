@@ -10,6 +10,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Phase, PlantType } from "./types";
 
 import { formOf, type Form } from "./forms";
+import { CATALOG, type CatalogLook, type FlowerHint } from "./data/catalog";
 export { formOf, type Form };
 
 type LeafShape = "lobed" | "ovate" | "lance" | "strap" | "heart" | "round" | "petal" | "ray" | "thread" | "tri" | "paddle" | "grass" | "recurve" | "eye";
@@ -48,6 +49,19 @@ const FRUIT: Record<string, { r: number; long?: number; n: number; color?: strin
   pumpkin: { r: 0.55, long: 0.78, n: 2, color: "#e07b1e", ribs: 10 }, spaghetti_squash: { r: 0.3, long: 1.6, n: 3, color: "#e8c95a" },
   patty_pan: { r: 0.22, long: 0.45, n: 4, color: "#efe7a0", ribs: 12 }, strawberry: { r: 0.045, long: 1.3, n: 10, color: "#d62828" },
 };
+
+// the zone 7a catalog's plants describe their own leaves, flowers and fruit
+const CAT_LOOK = new Map<string, CatalogLook>();
+for (const c of CATALOG) {
+  const id = c.pt.id, l = c.look;
+  if (LEAF_OF[id] || COMPOUND[id] || FRUIT[id]) continue; // a plant drawn by hand above wins
+  CAT_LOOK.set(id, l);
+  if (l.leaf) LEAF_OF[id] = l.leaf;
+  if (l.compound) COMPOUND[id] = l.compound;
+  if (l.leafColor) LEAF_COLORS[id] = l.leafColor;
+  if (l.fruit) FRUIT[id] = l.fruit;
+  if (l.flower === "none") NO_FLOWERS.add(id);
+}
 
 // ---------------------------------------------------------------- base geometry
 interface LeafSpec { w: (t: number) => number; seg: number; fold: number; arch: number; ruffle?: number; z0?: number; tone?: (t: number, s: number) => number }
@@ -457,7 +471,10 @@ export function buildPlant(pt: PlantType, look: PlantLook): THREE.BufferGeometry
         }
       }
       if (tomato && phase !== "planted") cage(k, Math.max(0.55, fullR * 0.75), Math.min(fullH, 4.5));
-      if (flowers) fruit(k, pt, own, R * 0.8, H * 0.15, H * 0.8);
+      if (flowers && !FRUIT[pt.id] && CAT_LOOK.get(pt.id)?.flower) {
+        const cl = CAT_LOOK.get(pt.id)!;
+        for (let i = 0; i < 12; i++) { const a = k.u(0, 6.28), d = Math.sqrt(k.u()) * R * 0.7; styledFlower(k, cl.flower, [Math.cos(a) * d, H * k.u(0.85, 1.05), Math.sin(a) * d], 0.05, flowerCol, cl.eye); }
+      } else if (flowers) fruit(k, pt, own, R * 0.8, H * 0.15, H * 0.8);
       else if (phase === "growing" && (tomato || pepper))
         for (let i = 0; i < 6; i++) bowl(k, [k.u(-R, R) * 0.6, H * k.u(0.4, 0.85), k.u(-R, R) * 0.6], 0.04, C(tomato ? "#f2d33a" : "#f3f1e6"), { n: 5, open: 1.1, tilt: 1.8, shape: "lance", width: 2 });
       break;
@@ -482,6 +499,7 @@ export function buildPlant(pt: PlantType, look: PlantLook): THREE.BufferGeometry
             else if (pt.id === "morning_glory") trumpet(k, fp, 0.13, own, C("#f3f0f7"), 1.1, 0);
             else if (pt.id === "cucumber" || pt.id === "bottle_gourd") bowl(k, fp, 0.07, C(pt.id === "cucumber" ? "#f4d63a" : "#f4f2ea"), { n: 5, open: 1.1, tilt: 1.3 });
             else if (pt.id === "hyacinth_bean") spike(k, () => own.clone().offsetHSL(0, 0, k.u(-0.03, 0.1)), fp, 0.35, 0.04);
+            else if (CAT_LOOK.get(pt.id)?.flower) { const cl = CAT_LOOK.get(pt.id)!; styledFlower(k, cl.flower, fp, 0.09, () => own.clone().offsetHSL(0, 0, k.u(-0.04, 0.04)), cl.eye); }
             else bowl(k, fp, 0.04, C("#f2f0e8"), { n: 4, open: 0.7, tilt: 1.4 });
           }
           prev = p;
@@ -513,13 +531,14 @@ export function buildPlant(pt: PlantType, look: PlantLook): THREE.BufferGeometry
             } else p[1] = 0.08;
           }
           k.stem(STEMC, prev, p, 0.022);
-          if (pt.id === "sweet_potato_vine") leaf(p, out(aa) + k.u(-1.2, 1.2), k.u(-0.4, 0.2) + droop, big * 0.7);
+          if (pt.id === "sweet_potato_vine" || pt.family !== "Cucurbitaceae") leaf(p, out(aa) + k.u(-1.2, 1.2), k.u(-0.4, 0.2) + droop, pt.family !== "Cucurbitaceae" && pt.id !== "sweet_potato_vine" ? Math.max(0.12, Math.min(big * 0.5, R * 0.3)) : big * 0.7);
           else { // squash: leaves held up on tall hollow petioles
             const top: V3 = [p[0] + k.u(-0.1, 0.1), Math.max(0.15, Math.min(H, big * 1.4) * k.u(0.6, 1)), p[2] + k.u(-0.1, 0.1)];
             k.stem(STEMC, p, top, 0.02);
             leaf(top, out(aa) + k.u(-1.4, 1.4), k.u(-0.25, 0.25) + droop * 1.5, big);
           }
-          if (flowers && pt.id !== "sweet_potato_vine" && k.u() < 0.22) trumpet(k, [p[0], 0.2, p[2]], 0.12, C("#f2b62a"), C("#e9a51f"), 0.6, 5);
+          if (flowers && CAT_LOOK.get(pt.id)?.flower && pt.family !== "Cucurbitaceae") { const cl = CAT_LOOK.get(pt.id)!; for (let f = 0; f < 2; f++) styledFlower(k, cl.flower, [p[0] + k.u(-0.1, 0.1), 0.12 + k.u(0, 0.06), p[2] + k.u(-0.1, 0.1)], 0.06, flowerCol, cl.eye); }
+          else if (flowers && pt.id !== "sweet_potato_vine" && k.u() < 0.22) trumpet(k, [p[0], 0.2, p[2]], 0.12, C("#f2b62a"), C("#e9a51f"), 0.6, 5);
           prev = p;
         }
       }
@@ -551,6 +570,7 @@ export function buildPlant(pt: PlantType, look: PlantLook): THREE.BufferGeometry
           if (pt.id === "tulip") bowl(k, top, Math.max(0.16, fullR * 0.45), flowerCol(), { n: 3, open: 0.25, twoRings: true, width: 1.5 });
           else if (pt.id === "daffodil") trumpet(k, top, Math.max(0.13, fullR * 0.38), flowerCol(), C("#f2a81d"), 1.35);
           else if (pt.id === "crocus") bowl(k, [top[0], Math.max(0.2, top[1]), top[2]], 0.1, flowerCol(), { n: 3, open: 0.45, twoRings: true, eye: C("#f2c230"), width: 1.3 });
+          else if (CAT_LOOK.get(pt.id)?.flower) { const cl = CAT_LOOK.get(pt.id)!; styledFlower(k, cl.flower, top, cl.flower === "spike" ? Math.max(0.05, fullR * 0.25) : Math.max(0.08, fullR * 0.35), flowerCol, cl.eye); }
           else bowl(k, top, 0.12, flowerCol(), { n: 6, open: 0.6 });
         }
       }
@@ -558,7 +578,10 @@ export function buildPlant(pt: PlantType, look: PlantLook): THREE.BufferGeometry
     }
     case "stalk": {
       const canna = pt.id.startsWith("canna"), sun = pt.id === "sunflower", holly = pt.id === "hollyhock", dahlia = pt.id === "dahlia";
-      const stems = sun || phase === "planted" ? 1 : canna ? 5 : dahlia ? 4 : 3;
+      const cl = CAT_LOOK.get(pt.id);
+      const stems = sun || phase === "planted" || pt.id === "corn" || pt.id === "okra" ? 1 : canna ? 5 : dahlia ? 4 : 3;
+      // catalog stalks: corn's long arching blades, okra's and elephant ears' big leaves
+      const catLeaf = !cl ? 0.5 : cl.leaf === "grass" ? 2.4 : pt.id === "elephant_ear" ? 2 : cl.leaf === "lobed" || cl.leaf === "heart" || cl.leaf === "round" ? 0.85 : 0.6;
       for (let s = 0; s < stems; s++) {
         const a = k.u(0, 6.28), d = stems > 1 ? R * k.u(0.1, 0.35) : 0;
         const base: V3 = [Math.cos(a) * d, 0, Math.sin(a) * d];
@@ -577,14 +600,14 @@ export function buildPlant(pt: PlantType, look: PlantLook): THREE.BufferGeometry
           for (let i = 0; i < nl; i++) {
             const t = (i + 0.5) / nl;
             const p: V3 = [base[0] + (top[0] - base[0]) * t, h * t * 0.85, base[2] + (top[2] - base[2]) * t];
-            const L = Math.max(0.15, (canna ? 1.6 : sun ? 1.15 : dahlia ? 0.8 : 0.5) * Math.min(1, size * 1.2) * (1.1 - t * 0.6));
+            const L = Math.max(0.15, (canna ? 1.6 : sun ? 1.15 : dahlia ? 0.8 : catLeaf) * Math.min(1, size * 1.2) * (1.1 - t * 0.6));
             const la = i * 2.6 + k.u(-0.4, 0.4);
             if (canna) k.leaf(leafCol(), p, la, -1.0 + t * 0.4 + droop, L, 1, "paddle");
             else if (sun) { // big leaves on long stalks, drooping
               const at: V3 = [p[0] + Math.cos(la) * L * 0.35, p[1] + L * 0.1, p[2] + Math.sin(la) * L * 0.35];
               k.stem(STEMC, p, at, 0.012);
               leaf(at, out(la), 0.35 + droop + k.u(-0.1, 0.2), L);
-            } else leaf(p, out(la), -0.05 + droop + k.u(0, 0.3), L);
+            } else leaf(p, out(la), -0.05 + droop + k.u(0, 0.3), L, pt.id === "corn" ? 2.6 : 1);
           }
         }
         if (flowers) {
@@ -592,6 +615,7 @@ export function buildPlant(pt: PlantType, look: PlantLook): THREE.BufferGeometry
           else if (holly) spike(k, flowerCol, [top[0], h * 0.45, top[2]], h * 0.55, 0.16, "saucer");
           else if (dahlia) pompom(k, top, Math.max(0.16, fullR * 0.28), flowerCol(), own.clone().offsetHSL(0, 0, -0.12), k.u(0.2, 0.7));
           else if (canna) for (let i = 0; i < 6; i++) k.leaf(flowerCol(), [top[0], top[1] + k.u(0, 0.25), top[2]], k.u(0, 6.28), k.u(-1.2, -0.4), 0.28, 1.1, "paddle");
+          else if (CAT_LOOK.get(pt.id)?.flower) { const cl = CAT_LOOK.get(pt.id)!; styledFlower(k, cl.flower, top, Math.max(0.1, Math.min(0.3, fullR * 0.2)), flowerCol, cl.eye); }
           else bowl(k, top, 0.1, flowerCol(), { n: 5 });
         } else if (fading && sun) daisy(k, top, Math.max(0.4, fullR * 0.35), C("#5a4630"), C("#3a2a1a"), { n: 21, tilt: 1.9, yaw: out(0), disc: 0.55, droop: 0.9 });
       }
@@ -606,7 +630,7 @@ export function buildPlant(pt: PlantType, look: PlantLook): THREE.BufferGeometry
         for (let i = 0; i < 3; i++) moundFlower(k, pt, [k.u(-R, R) * 0.6, H * 0.9, k.u(-R, R) * 0.6], R, H, flowerCol);
         break;
       }
-      const tallStems = ["snapdragon", "milkweed", "black_eyed_susan", "balloon_flower", "bee_balm", "wildflower_mix"].includes(pt.id);
+      const tallStems = ["snapdragon", "milkweed", "black_eyed_susan", "balloon_flower", "bee_balm", "wildflower_mix"].includes(pt.id) || !!CAT_LOOK.get(pt.id)?.tall;
       const n = Math.max(3, Math.round(R * R * (tallStems ? 26 : 34)));
       for (let i = 0; i < n; i++) {
         const a = k.u(0, 6.28), d = Math.sqrt(k.u()) * R * 0.85;
@@ -634,6 +658,7 @@ export function buildPlant(pt: PlantType, look: PlantLook): THREE.BufferGeometry
           const a = k.u(0, 6.28), up = k.u(-0.2, 1), h = Math.sqrt(1 - up * up * 0.5);
           const p: V3 = [Math.cos(a) * R * 0.85 * h, (H * 0.25 + H) / 2 + up * H * 0.36, Math.sin(a) * R * 0.85 * h];
           if (pt.id === "rose_mallow") bowl(k, p, 0.3, flowerCol(), { n: 5, open: 1.15, tilt: 0.6 + up * 0.5, eye: C("#7a0f2a"), width: 1.9 });
+          else if (CAT_LOOK.get(pt.id)?.flower) { const cl = CAT_LOOK.get(pt.id)!; styledFlower(k, cl.flower, p, cl.flower === "ball" || cl.flower === "plume" ? 0.14 : 0.08, flowerCol, cl.eye); }
           else k.ball(flowerCol(), p, 0.06);
         }
       }
@@ -672,6 +697,10 @@ export function buildPlant(pt: PlantType, look: PlantLook): THREE.BufferGeometry
           }
         }
       } else leafyCrown(k, leafCol, R, H, crownBase, phase === "planted" ? 5 : cm ? 22 : 16, leafShape, Math.max(0.16, R * 0.1), true);
+      if (flowers && !cm && CAT_LOOK.has(pt.id)) for (let i = 0; i < 70; i++) { // blossoms over the outside of the crown
+        const a = k.u(0, 6.28), up = k.u(-0.1, 1), rr = R * (0.7 + 0.3 * Math.sqrt(k.u())) * Math.sqrt(1 - up * up * 0.7);
+        k.ball(flowerCol(), [Math.cos(a) * rr, crownBase + (H - crownBase) * (0.35 + up * 0.55), Math.sin(a) * rr], Math.max(0.06, R * 0.025));
+      }
       if (flowers && cm) for (let i = 0; i < 26; i++) {
         const a = k.u(0, 6.28), up = k.u(0, 1), rr = R * (0.6 + 0.35 * Math.sqrt(k.u())) * Math.sqrt(1 - up * up * 0.6);
         panicle(k, flowerCol, [Math.cos(a) * rr, crownBase + (H - crownBase) * (0.45 + up * 0.5), Math.sin(a) * rr], 0.6, 0.22);
@@ -708,6 +737,7 @@ function archVine(k: Kit, pt: PlantType, a: ArchSupport, stems: number, H: numbe
       if (flowers && k.u() < 0.25) {
         if (pt.id === "hyacinth_bean") spike(k, () => own.clone().offsetHSL(0, 0, k.u(-0.03, 0.1)), p, 0.3, 0.035);
         else if (pt.id === "morning_glory" || pt.id === "moonflower") trumpet(k, p, pt.id === "moonflower" ? 0.22 : 0.13, pt.id === "moonflower" ? C("#f4f6f2") : own, C("#f3f0f7"), 1.2, 0);
+        else if (CAT_LOOK.get(pt.id)?.flower) { const cl = CAT_LOOK.get(pt.id)!; styledFlower(k, cl.flower, p, 0.09, () => own.clone().offsetHSL(0, 0, k.u(-0.04, 0.04)), cl.eye); }
         else bowl(k, p, pt.id === "cucumber" ? 0.07 : 0.04, C(pt.id === "cucumber" ? "#f4d63a" : "#f2f0e8"), { n: 5, open: 1.1, tilt: 2.2 });
       }
       if (i % 3 === 0) fruitAt.push(p);
@@ -795,6 +825,23 @@ function mound(k: Kit, pt: PlantType, leaf: LeafFn, leafCol: () => THREE.Color, 
     }
   }
 }
+/** One flower (or flower head) in the shape a catalog plant asks for. `r` is about its radius in feet. */
+function styledFlower(k: Kit, kind: FlowerHint | undefined, p: V3, r: number, col: () => THREE.Color, eye?: string) {
+  const c = col(), e = eye ? C(eye) : undefined;
+  switch (kind) {
+    case "daisy": daisy(k, p, r, c, e ?? C("#f2c230"), { n: 13, tilt: k.u(0, 0.6), droop: 0.1 }); return;
+    case "cup": bowl(k, p, r, c, { n: 3, open: 0.3, twoRings: true, width: 1.5, eye: e }); return;
+    case "trumpet": trumpet(k, p, r, c, e ?? c.clone().offsetHSL(0, 0, 0.15), k.u(0.6, 1.3), 5); return;
+    case "spike": spike(k, col, p, r * 4, r * 0.55); return;
+    case "plume": spike(k, col, p, r * 3, r * 0.9); return;
+    case "umbel": umbel(k, col, p, r, 16, Math.max(0.015, r * 0.22)); return;
+    case "pompom": pompom(k, p, r, c, c.clone().offsetHSL(0, 0, -0.12), k.u(0, 0.6)); return;
+    case "burst": burst(k, c, p, r, 20, e ?? c.clone().offsetHSL(0, 0, -0.2)); return;
+    case "ball": k.ball(c, p, r); return;
+    default: bowl(k, p, r, c, { n: 5, open: 1, tilt: k.u(0, 0.6), eye: e });
+  }
+}
+
 function moundFlower(k: Kit, pt: PlantType, p: V3, R: number, H: number, col: () => THREE.Color) {
   switch (pt.id) {
     case "marigold": pompom(k, p, Math.max(0.07, R * 0.16), col(), C("#d9531e")); return;
@@ -823,7 +870,11 @@ function moundFlower(k: Kit, pt: PlantType, p: V3, R: number, H: number, col: ()
       else daisy(k, p, 0.08, C(c), C("#5a3a1a"), { n: 12, rings: 2 }); // zinnia
       return;
     }
-    default: bowl(k, p, Math.max(0.04, R * 0.08), col(), { n: 5 });
+    default: {
+      const cl = CAT_LOOK.get(pt.id);
+      if (cl?.flower) styledFlower(k, cl.flower, p, Math.min(0.22, Math.max(0.08, R * 0.25)) * (cl.flower === "umbel" || cl.flower === "ball" ? 1.1 : 1), col, cl.eye);
+      else bowl(k, p, Math.max(0.04, R * 0.08), col(), { n: 5 });
+    }
   }
 }
 /** Nandina: upright canes topped with tiers of fine, lacy leaflets; red berries in winter. */

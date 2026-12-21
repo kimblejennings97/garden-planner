@@ -1,5 +1,6 @@
 // Growth form of each plant (no three.js here, so the 2D plan can use it too).
 import type { PlantType } from "./types";
+import { CATALOG } from "./data/catalog";
 
 export type Form = "bush" | "vine" | "sprawl" | "bulb" | "stalk" | "mound" | "shrub" | "tree";
 
@@ -16,6 +17,8 @@ const FORMS: Record<string, Form> = {
   nandina: "shrub", rose_mallow: "shrub", shrub_clump: "shrub",
   crape_myrtle: "tree", redbud: "tree",
 };
+for (const c of CATALOG) FORMS[c.pt.id] ??= c.form;
+
 export function formOf(pt: PlantType): Form {
   if (FORMS[pt.id]) return FORMS[pt.id];
   if (pt.climber) return "vine";

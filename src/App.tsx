@@ -5,8 +5,8 @@ import { AreaTable } from "./components/AreaTable";
 import { seedGarden, patchedOnLoad, useGarden } from "./store";
 import { migrate, PATCH_BASE } from "./migrations";
 import type { Garden, Selection } from "./types";
-import { checks, copyPerennialsForward, deleteSel, duplicateSel, ensureSeason, selNodes, setSelNodes, uid, potShape, POT_COLORS } from "./model";
-import { rectNodes, round1, snapPt } from "./geometry";
+import { selPoints, checks, copyPerennialsForward, deleteSel, duplicateSel, ensureSeason, selNodes, setSelNodes, uid, potShape, POT_COLORS } from "./model";
+import { bbox, rectNodes, round1, snapPt } from "./geometry";
 import { exportPng } from "./exportPng";
 import { SunBar, initialSun, parseDay, sunDateOf, type SunState } from "./components/SunBar";
 import { areaSunHours, dayShadows, shadows, sunAt } from "./sun";
@@ -43,8 +43,15 @@ export default function App() {
   const stepMonth = (d: number) => setMonth((m) => ((m - 1 + d + 12) % 12) + 1);
   const glRef = useRef<HTMLCanvasElement | null>(null);
 
-  const setSel = useCallback((s: Selection | null) => {
+  // selecting something flies the view to it (2D and 3D), unless turned off
+  const [autoZoom, setAutoZoom] = useState(() => localStorage.getItem("garden-planner:auto-zoom") !== "off");
+  useEffect(() => { localStorage.setItem("garden-planner:auto-zoom", autoZoom ? "on" : "off"); }, [autoZoom]);
+  const autoZoomRef = useRef(autoZoom);
+  autoZoomRef.current = autoZoom;
+  const [zoomTick, setZoomTick] = useState(0);
+  const setSel = useCallback((s: Selection | null, opts?: { zoom?: boolean }) => {
     setSelRaw(s);
+    if (s && s.kind !== "plant" && opts?.zoom !== false && autoZoomRef.current) setZoomTick((t) => t + 1);
     if (s && s.kind !== "plant") setTab((t) => (t === "plants" && s.kind !== "area" ? "details" : t === "checks" ? "checks" : t));
   }, []);
   const flash = (msg: string) => { setToast(msg); setTimeout(() => setToast(""), 2500); };
@@ -87,6 +94,50 @@ export default function App() {
     setView({ s, tx: (r.width - g.lot.width * s) / 2 - 60 * s, ty: (r.height - g.lot.depth * s) / 2 });
   }, [g.lot.width, g.lot.depth]);
   useEffect(() => { fit(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- smooth 2D view moves ----
+  const anim = useRef(0);
+  const viewNow = useRef(view);
+  viewNow.current = view;
+  const flyTo = useCallback((to: View) => {
+    cancelAnimationFrame(anim.current);
+    const from = viewNow.current, t0 = performance.now(), dur = 380;
+    const step = (now: number) => {
+      const t = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - t, 3);
+      // zoom in log space so the scale change feels even
+      const s = Math.exp(Math.log(from.s) + (Math.log(to.s) - Math.log(from.s)) * e);
+      // keep the point under the screen centre on a straight line
+      const el = svgRef.current, r = el ? el.getBoundingClientRect() : { width: 0, height: 0 };
+      const cx = r.width / 2, cy = r.height / 2;
+      const w0 = { x: (cx - from.tx) / from.s, y: (cy - from.ty) / from.s }, w1 = { x: (cx - to.tx) / to.s, y: (cy - to.ty) / to.s };
+      const wx = w0.x + (w1.x - w0.x) * e, wy = w0.y + (w1.y - w0.y) * e;
+      setView({ s, tx: cx - wx * s, ty: cy - wy * s });
+      if (t < 1) anim.current = requestAnimationFrame(step);
+    };
+    anim.current = requestAnimationFrame(step);
+  }, []);
+  /** Centre the plan on the selection, zoomed so it fills about half the screen (at least ~10 ft shown). */
+  const zoomToSel = useCallback(() => {
+    const el = svgRef.current;
+    if (!el || !sel) return;
+    const pts = selPoints(store.ref.current, sel, year);
+    if (!pts.length) return;
+    const b = bbox(pts), r = el.getBoundingClientRect();
+    const size = Math.max(b.w, b.h, 120);
+    const s = Math.min(8, Math.max(0.15, (Math.min(r.width, r.height) * 0.55) / size));
+    const c = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
+    flyTo({ s, tx: r.width / 2 - c.x * s, ty: r.height / 2 - c.y * s });
+  }, [sel, year, store.ref, flyTo]);
+  useEffect(() => { if (zoomTick && !mode3d) zoomToSel(); }, [zoomTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The user moving the view stops any fly-to in progress. */
+  const userView = useCallback((v: View) => { cancelAnimationFrame(anim.current); setView(v); }, []);
+  const zoomBy = (k: number) => {
+    const el = svgRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect(), v = viewNow.current, cx = r.width / 2, cy = r.height / 2;
+    const s = Math.min(20, Math.max(0.05, v.s * k));
+    flyTo({ s, tx: cx - ((cx - v.tx) / v.s) * s, ty: cy - ((cy - v.ty) / v.s) * s });
+  };
 
   // keyboard
   useEffect(() => {
@@ -241,6 +292,7 @@ export default function App() {
           <button onClick={store.undo} title="Undo (Ctrl+Z)">↶</button>
           <button onClick={store.redo} title="Redo (Ctrl+Y)">↷</button>
           <label className="check"><input type="checkbox" checked={snapOn} onChange={(e) => setSnapOn(e.target.checked)} /> Snap 6″</label>
+          <label className="check" title="Selecting something zooms in and centres on it"><input type="checkbox" checked={autoZoom} onChange={(e) => setAutoZoom(e.target.checked)} /> Zoom to selection</label>
           <button className={mode3d ? "on" : ""} onClick={() => setMode3d((v) => !v)} title="Switch between the 2D plan and the 3D view">{mode3d ? "2D" : "3D"}</button>
           {!mode3d && <button onClick={fit}>Fit</button>}
           <button onClick={() => setShowTable((v) => !v)}>Table</button>
@@ -264,13 +316,21 @@ export default function App() {
         <div className="stage">
           {mode3d && (
             <Suspense fallback={<div className="loading3d">Loading 3D…</div>}>
-              <View3D g={g} year={year} month={month} sel={sel} setSel={setSel} sunPos={sun.on ? sunPos : null} sunDate={sun.on ? sunDate : new Date(year, month - 1, 15, 10)} areaSun={areaSun} canvasRef={glRef} />
+              <View3D g={g} year={year} month={month} sel={sel} setSel={setSel} sunPos={sun.on ? sunPos : null} sunDate={sun.on ? sunDate : new Date(year, month - 1, 15, 10)} areaSun={areaSun} canvasRef={glRef} zoomTick={zoomTick} />
             </Suspense>
           )}
           <div className={mode3d ? "hidden2d" : "stage2d"}>
-          <Canvas store={store} year={year} sel={sel} setSel={setSel} snap={snapOn ? 6 : 0} warnings={warnings} view={view} setView={setView} svgRef={svgRef}
+          <Canvas store={store} year={year} sel={sel} setSel={setSel} snap={snapOn ? 6 : 0} warnings={warnings} view={view} setView={userView} svgRef={svgRef}
             shades={shades} sunPos={sun.on ? sunPos : null} areaSun={areaSun} month={month} />
           </div>
+          {!mode3d && (
+            <div className="zoombtns">
+              <button onClick={() => zoomBy(1.5)} title="Zoom in (or scroll / pinch)" aria-label="Zoom in">+</button>
+              <button onClick={() => zoomBy(1 / 1.5)} title="Zoom out" aria-label="Zoom out">−</button>
+              <button onClick={() => { if (sel) zoomToSel(); }} disabled={!sel} title="Zoom to the selected thing" aria-label="Zoom to selection">◎</button>
+              <button onClick={fit} title="Show the whole yard" aria-label="Fit the yard">⤢</button>
+            </div>
+          )}
           {sun.on && <SunBar g={g} sun={sun} setSun={setSun} pos={sunPos} />}
           {showTable && <AreaTable g={g} year={year} sel={sel} setSel={setSel} onClose={() => setShowTable(false)} areaSun={areaSun} sunDay={sun.day} />}
           {showCal && <CalendarView store={store} year={year} month={month} setMonth={setMonth} sel={sel} setSel={setSel} onClose={() => setShowCal(false)}

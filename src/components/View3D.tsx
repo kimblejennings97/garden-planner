@@ -25,9 +25,15 @@ interface Props {
   sunDate: Date;
   areaSun: Map<string, AreaSun> | null;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
+  /** Goes up each time the app wants the camera to fly to the selection. */
+  zoomTick?: number;
 }
 
 const SEL = "#1e88e5";
+
+/** Where the last press started: a press that turned into a drag (moving the view) isn't a click. */
+const press = { x: 0, y: 0 };
+const dragged = (e: { clientX: number; clientY: number }) => Math.hypot(e.clientX - press.x, e.clientY - press.y) > 5;
 
 const RAISE: Record<Area["kind"], number> = { raised: 10, stock_tank: 24, container: 18, pots: 14, in_ground: 2, pot: 14 };
 /** Soil level in a bed, inches above the ground (a pot's soil sits a little below its rim). */
@@ -457,6 +463,50 @@ function Labels({ g, year, areaSun }: { g: Garden; year: number; areaSun: Map<st
   );
 }
 
+/** Arrow keys / WASD slide the view across the yard (Shift = faster); the view can't wander far off the lot. */
+function KeyPan({ W, H }: { W: number; H: number }) {
+  const { camera, controls } = useThree() as unknown as { camera: THREE.PerspectiveCamera; controls: { target: THREE.Vector3; update: () => void } | null };
+  const keys = useRef(new Set<string>());
+  useEffect(() => {
+    const typing = (e: KeyboardEvent) => { const t = e.target as HTMLElement; return t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT"; };
+    const MOVE = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD"];
+    const down = (e: KeyboardEvent) => {
+      if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (MOVE.includes(e.code)) { keys.current.add(e.code); e.preventDefault(); }
+      if (e.key === "Shift") keys.current.add("Shift");
+    };
+    const up = (e: KeyboardEvent) => { keys.current.delete(e.code); if (e.key === "Shift") keys.current.delete("Shift"); };
+    const clear = () => keys.current.clear();
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", clear);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", clear); };
+  }, []);
+  useFrame((_, dt) => {
+    if (!controls) return;
+    const k = keys.current;
+    // keep the point you look at within reach of the yard
+    const t = controls.target;
+    const cx = Math.min(W + 40, Math.max(-40, t.x)), cz = Math.min(H + 40, Math.max(-40, t.z));
+    if (cx !== t.x || cz !== t.z) { camera.position.x += cx - t.x; camera.position.z += cz - t.z; t.x = cx; t.z = cz; }
+    let f = 0, r = 0;
+    if (k.has("ArrowUp") || k.has("KeyW")) f += 1;
+    if (k.has("ArrowDown") || k.has("KeyS")) f -= 1;
+    if (k.has("ArrowRight") || k.has("KeyD")) r += 1;
+    if (k.has("ArrowLeft") || k.has("KeyA")) r -= 1;
+    if (!f && !r) return;
+    const fwd = t.clone().sub(camera.position).setY(0).normalize();
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    // speed grows with distance, so it feels the same close up and far away
+    const speed = Math.max(4, camera.position.distanceTo(t) * 0.9) * (k.has("Shift") ? 2.5 : 1) * Math.min(dt, 0.05);
+    const move = fwd.multiplyScalar(f * speed).add(right.multiplyScalar(r * speed));
+    t.add(move);
+    camera.position.add(move);
+    controls.update();
+  });
+  return null;
+}
+
 /** Flies the camera to the selection when `focus` changes (keeps the current viewing direction). */
 function FocusRig({ g, year, sel, focus }: { g: Garden; year: number; sel: Selection | null; focus: number }) {
   const { camera, controls } = useThree() as unknown as { camera: THREE.PerspectiveCamera; controls: { target: THREE.Vector3; update: () => void } | null };
@@ -491,12 +541,12 @@ function FocusRig({ g, year, sel, focus }: { g: Garden; year: number; sel: Selec
   return null;
 }
 
-function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, focus }: Props & { labels: boolean; focus: number }) {
+function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, focus }: Omit<Props, "zoomTick"> & { labels: boolean; focus: number }) {
   const W = g.lot.width * FT, H = g.lot.depth * FT;
   const plants = plantMap(g);
   const placements = season(g, year)?.placements ?? [];
   const leaves = leafOn(sunDate);
-  const pick = (s: Selection) => (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); setSel(s); };
+  const pick = (s: Selection) => (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (!dragged(e.nativeEvent)) setSel(s); };
   /** ground level (feet) under a point: the back yard behind the lip sits higher */
   const gnd = (p: Pt) => groundAt(g, p) * FT;
   const mid = (pts: Pt[]) => { const b = bbox(pts); return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }; };
@@ -529,7 +579,7 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
         shadow-camera-near={10} shadow-camera-far={600} />
 
       {/* ground */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[W / 2, -0.05, H / 2]} receiveShadow onClick={(e) => { e.stopPropagation(); setSel(null); }}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[W / 2, -0.05, H / 2]} receiveShadow onClick={(e) => { e.stopPropagation(); if (!dragged(e.nativeEvent)) setSel(null); }}>
         <planeGeometry args={[W + 400, H + 400]} />
         <meshStandardMaterial map={tex("lawn_far", W + 400, H + 400)} roughness={1} />
       </mesh>
@@ -603,7 +653,13 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
       ))}
       {labels && <Labels g={g} year={year} areaSun={areaSun} />}
 
-      <OrbitControls makeDefault target={[W / 2, 0, H / 2]} maxPolarAngle={Math.PI / 2 - 0.03} minDistance={3} maxDistance={400} enableDamping />
+      {/* map-style: drag slides across the yard, right-drag (or Ctrl/Shift-drag) turns the view, scroll zooms
+          toward the pointer; one finger pans, two fingers pinch and turn */}
+      <OrbitControls makeDefault target={[W / 2, 0, H / 2]} maxPolarAngle={Math.PI / 2 - 0.03} minDistance={3} maxDistance={400}
+        enableDamping dampingFactor={0.12} screenSpacePanning={false} zoomToCursor panSpeed={1.2} zoomSpeed={1.1}
+        mouseButtons={{ LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }}
+        touches={{ ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE }} />
+      <KeyPan W={W} H={H} />
       <FocusRig g={g} year={year} sel={sel} focus={focus} />
     </>
   );
@@ -613,19 +669,22 @@ export default function View3D(props: Props) {
   const { g, canvasRef, setSel } = props;
   const [labels, setLabels] = useState(true);
   const [focus, setFocus] = useState(0);
+  // the app asks to fly to a new selection
+  useEffect(() => { if (props.zoomTick) setFocus((n) => n + 1); }, [props.zoomTick]);
   const W = g.lot.width * FT, H = g.lot.depth * FT;
   return (
     <div className="view3d">
       <Canvas shadows camera={{ position: [W * 0.85, 70, H + 75], fov: 45, near: 0.5, far: 3000 }}
         gl={{ preserveDrawingBuffer: true, antialias: true }}
         onCreated={({ gl }) => { canvasRef.current = gl.domElement; }}
-        onPointerMissed={() => setSel(null)}>
+        onPointerDown={(e) => { press.x = e.clientX; press.y = e.clientY; }}
+        onPointerMissed={(e) => { if (!dragged(e)) setSel(null); }}>
         <Scene {...props} labels={labels} focus={focus} />
       </Canvas>
       <div className="view3d-hud">
         <label className="check"><input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} /> Labels</label>
         <button disabled={!props.sel} onClick={() => setFocus((n) => n + 1)} title="Fly the camera to the selected bed, plant or tree">🔍 Zoom to selected</button>
-        <span className="muted small">Drag to orbit · right-drag to pan · scroll to zoom · click to select</span>
+        <span className="muted small">Drag to move around · right-drag (or Shift-drag) to turn · scroll to zoom · arrows / WASD to slide · click to select</span>
       </div>
     </div>
   );

@@ -22,6 +22,11 @@ export interface Garden {
   water?: WaterLine[];
 }
 
+/** One named plan of the yard ("Current Layout", "Dream Layout", ...). */
+export interface Layout { id: string; name: string; garden: Garden }
+/** Every layout: what is saved in this browser and synced to GitHub. */
+export interface Workspace { format: "garden-planner-layouts"; version: 1; layouts: Layout[] }
+
 export type WaterKind = "hose" | "soaker" | "drip" | "pipe";
 export interface WaterLine {
   id: string;

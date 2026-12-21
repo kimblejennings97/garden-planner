@@ -14,6 +14,7 @@ import { MONTHS_LONG } from "./calendar";
 import { CalendarView } from "./components/CalendarView";
 import { useSync } from "./sync";
 import { SyncButton, SyncDialog } from "./components/SyncDialog";
+import { ManageLayoutsDialog, NewLayoutDialog } from "./components/Layouts";
 
 // three.js is big: load the 3D view only when it's opened
 const View3D = lazy(() => import("./components/View3D"));
@@ -23,6 +24,7 @@ export default function App() {
   const g = store.garden;
   const sync = useSync(store);
   const [showSync, setShowSync] = useState(false);
+  const [layoutDlg, setLayoutDlg] = useState<"" | "new" | "manage">("");
   const years = g.seasons.map((s) => s.year);
   // open on the latest year that has plantings
   const [year, setYear] = useState(() => Math.max(2026, ...g.seasons.filter((s) => s.placements.length).map((s) => s.year)));
@@ -46,6 +48,16 @@ export default function App() {
     if (s && s.kind !== "plant") setTab((t) => (t === "plants" && s.kind !== "area" ? "details" : t === "checks" ? "checks" : t));
   }, []);
   const flash = (msg: string) => { setToast(msg); setTimeout(() => setToast(""), 2500); };
+
+  /** Open another layout: same year and month if it has them, nothing selected. */
+  const openLayout = (id: string) => {
+    store.switchLayout(id);
+    setSel(null);
+  };
+  // the year picker follows the open layout's seasons
+  useEffect(() => {
+    if (!g.seasons.some((s) => s.year === year) && g.seasons.length) setYear(Math.max(...g.seasons.map((s) => s.year)));
+  }, [store.activeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const warnings = useMemo(() => checks(g, year), [g, year]);
   // ---- sun & shade ----
@@ -171,7 +183,8 @@ export default function App() {
   const exportJson = () => {
     const blob = new Blob([JSON.stringify(g, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
-    Object.assign(document.createElement("a"), { href: url, download: `garden-${new Date().toISOString().slice(0, 10)}.json` }).click();
+    const slug = store.layout.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "garden";
+    Object.assign(document.createElement("a"), { href: url, download: `${slug}-${new Date().toISOString().slice(0, 10)}.json` }).click();
     URL.revokeObjectURL(url);
   };
   const importJson = async (f: File) => {
@@ -179,10 +192,14 @@ export default function App() {
       const data = JSON.parse(await f.text()) as Garden;
       if (!data.lot || !Array.isArray(data.areas) || !Array.isArray(data.seasons)) throw new Error("Not a garden file");
       migrate(data);
-      store.replace(data);
+      // a file comes in as a layout of its own, so nothing you have is overwritten
+      const base = f.name.replace(/\.json$/i, "");
+      let name = base;
+      for (let i = 2; store.ws.layouts.some((l) => l.name === name); i++) name = `${base} (${i})`;
+      store.addLayout(name, data);
       setSel(null);
       if (data.seasons.length) setYear(Math.max(...data.seasons.map((s) => s.year)));
-      flash("Imported " + f.name);
+      flash(`Imported ${f.name} as the layout “${name}”`);
     } catch (err) {
       alert("Couldn't import: " + (err as Error).message);
     }
@@ -192,6 +209,13 @@ export default function App() {
     <div className="app">
       <header className="toolbar">
         <h1>🌱 Garden Planner</h1>
+        <div className="group layoutgroup">
+          <select value={store.activeId} onChange={(e) => openLayout(e.target.value)} title="Which layout you're looking at and editing" aria-label="Layout">
+            {store.ws.layouts.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select>
+          <button onClick={() => setLayoutDlg("new")} title="Start a new layout from a copy of one of your layouts">+ Layout</button>
+          <button onClick={() => setLayoutDlg("manage")} title="Rename, copy, reorder or delete layouts">✎</button>
+        </div>
         <div className="group">
           <select value={year} onChange={(e) => { setYear(Number(e.target.value)); setSel(null); }}>
             {years.map((y) => <option key={y} value={y}>{y}</option>)}
@@ -232,7 +256,7 @@ export default function App() {
               Object.assign(document.createElement("a"), { href: glRef.current.toDataURL("image/png"), download: `garden-3d-${year}.png` }).click();
             } else if (svgRef.current) exportPng(svgRef.current, `garden-${year}.png`);
           }}>PNG</button>
-          <button onClick={() => { if (confirm("Replace everything with the original seed data? (Export first if you want a backup.)")) { store.replace(seedGarden()); setSel(null); } }}>Reset</button>
+          <button onClick={() => { if (confirm(`Replace the layout “${store.layout.name}” with the original seed data? Your other layouts aren't touched. (You can undo this.)`)) { store.replace(seedGarden()); setSel(null); } }}>Reset</button>
           <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importJson(f); e.target.value = ""; }} />
         </div>
       </header>
@@ -255,13 +279,15 @@ export default function App() {
           {sync.status.kind === "conflict" && (
             <div className="banner">
               {sync.status.firstTime
-                ? "GitHub already has a saved garden, and this device has its own copy. Which one should both use?"
-                : "This garden was changed on another device while this one had unsynced changes. Which copy should win?"}
+                ? "GitHub already has saved layouts, and this device has its own. Which set should both devices use?"
+                : "Your layouts were changed on another device while this one had unsynced changes. Which copy should win?"}
               <button onClick={() => void sync.resolve("cloud")}>Use the GitHub copy</button>
-              <button onClick={() => { if (confirm("Replace the copy on GitHub with this device's garden? (GitHub keeps the old version in its history.)")) void sync.resolve("mine"); }}>Use this device's copy</button>
+              <button onClick={() => { if (confirm("Replace the copy on GitHub with this device's layouts? (GitHub keeps the old version in its history.)")) void sync.resolve("mine"); }}>Use this device's copy</button>
             </div>
           )}
           {showSync && <SyncDialog sync={sync} onClose={() => setShowSync(false)} />}
+          {layoutDlg === "new" && <NewLayoutDialog store={store} onClose={() => setLayoutDlg("")} onDone={(n) => { setLayoutDlg(""); setSel(null); flash(`Created “${n}”. Your other layouts are unchanged.`); }} />}
+          {layoutDlg === "manage" && <ManageLayoutsDialog store={store} onClose={() => setLayoutDlg("")} onNew={() => setLayoutDlg("new")} />}
           {seedOutdated && (
             <div className="banner">
               Your saved garden is from before updates could be merged in. Load the current version (replaces your copy), or keep yours as it is.

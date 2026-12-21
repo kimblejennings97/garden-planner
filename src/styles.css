@@ -222,3 +222,16 @@ button.primary:disabled { opacity: 0.5; }
 .countpick button { min-width: 26px; padding: 2px 5px; font-size: 12px; }
 .countpick button.on { background: #2e7d32; color: #fff; border-color: #2e7d32; }
 .countpick input { width: 52px; }
+
+/* layouts */
+.toolbar .layoutgroup select { max-width: 200px; font-weight: 600; }
+.layoutpick { display: flex; flex-direction: column; gap: 6px; }
+.layoutpick label { display: flex; gap: 8px; align-items: flex-start; border: 1px solid #ddd; border-radius: 8px; padding: 7px 9px; cursor: pointer; }
+.layoutpick label.on { border-color: #5f8455; background: #f1f7ee; }
+.layoutpick label > span { display: flex; flex-direction: column; gap: 2px; }
+.layoutlist { display: flex; flex-direction: column; gap: 6px; }
+.layoutrow { display: flex; gap: 8px; align-items: center; border: 1px solid #ddd; border-radius: 8px; padding: 6px 8px; flex-wrap: wrap; }
+.layoutrow.on { border-color: #5f8455; background: #f1f7ee; }
+.layoutrow .lname { flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 2px; }
+.layoutrow .lname input { font-weight: 600; }
+.layoutrow .lbtns { display: flex; gap: 4px; }

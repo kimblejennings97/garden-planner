@@ -1,9 +1,8 @@
 // Sync the garden with a JSON file in a private GitHub repository, so every device shares one copy.
 // The token stays in this browser's storage only (never in the garden data or exports).
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Garden } from "./types";
-import { migrate } from "./migrations";
-import type { GardenStore } from "./store";
+import type { Workspace } from "./types";
+import { readWorkspace, type GardenStore } from "./store";
 
 export interface SyncConfig { repo: string; path: string; branch: string; token: string }
 interface SyncState { sha?: string; dirty: boolean; lastSync?: number }
@@ -13,7 +12,7 @@ export type SyncStatus =
   | { kind: "idle" }
   | { kind: "busy" }
   | { kind: "error"; message: string }
-  | { kind: "conflict"; remote: Garden; remoteSha: string; firstTime: boolean };
+  | { kind: "conflict"; remote: Workspace; remoteSha: string; firstTime: boolean };
 
 const CFG_KEY = "garden-planner:sync";
 const STATE_KEY = "garden-planner:sync-state";
@@ -60,7 +59,7 @@ async function gh(cfg: SyncConfig, url: string, init: RequestInit = {}) {
 
 const fileUrl = (cfg: SyncConfig) => `/repos/${cfg.repo}/contents/${cfg.path.split("/").map(encodeURIComponent).join("/")}`;
 
-async function pull(cfg: SyncConfig): Promise<{ garden: Garden; sha: string; migrated: boolean } | null> {
+async function pull(cfg: SyncConfig): Promise<{ ws: Workspace; sha: string; migrated: boolean } | null> {
   const res = await gh(cfg, `${fileUrl(cfg)}?ref=${encodeURIComponent(cfg.branch)}&t=${Date.now()}`);
   if (res.status === 404) {
     const repo = await gh(cfg, `/repos/${cfg.repo}`);
@@ -69,15 +68,16 @@ async function pull(cfg: SyncConfig): Promise<{ garden: Garden; sha: string; mig
   }
   if (!res.ok) throw new SyncError(`GitHub error ${res.status} reading the garden file.`, res.status);
   const body = await res.json() as { content: string; sha: string };
-  let garden: Garden;
-  try { garden = JSON.parse(fromB64(body.content)) as Garden; } catch { throw new SyncError("The garden file on GitHub isn't valid JSON."); }
-  if (!garden?.areas || !garden?.seasons) throw new SyncError("The file on GitHub doesn't look like a garden.");
-  // an older copy gets this version's data updates on top; the patched copy is then uploaded
-  const migrated = migrate(garden).length > 0;
-  return { garden, sha: body.sha, migrated };
+  let data: unknown;
+  try { data = JSON.parse(fromB64(body.content)); } catch { throw new SyncError("The garden file on GitHub isn't valid JSON."); }
+  // an older copy (a single garden, or one missing this version's data updates) is brought up to
+  // date here, and the updated copy is then uploaded
+  const r = readWorkspace(data);
+  if (!r) throw new SyncError("The file on GitHub doesn't look like a garden.");
+  return { ws: r.ws, sha: body.sha, migrated: r.changed };
 }
 
-async function push(cfg: SyncConfig, g: Garden, sha?: string): Promise<string> {
+async function push(cfg: SyncConfig, g: Workspace, sha?: string): Promise<string> {
   const device = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "phone" : "computer";
   const res = await gh(cfg, fileUrl(cfg), {
     method: "PUT",
@@ -98,7 +98,7 @@ export function useSync(storeArg: GardenStore) {
   // the store object is new on every render: read it through a ref so the callbacks below stay stable
   const storeRef = useRef(storeArg);
   storeRef.current = storeArg;
-  const store = { get ref() { return storeRef.current.ref; }, replace: (g: Garden) => storeRef.current.replace(g) };
+  const store = { get ref() { return storeRef.current.wsRef; }, replace: (w: Workspace) => storeRef.current.replaceWorkspace(w) };
   const [cfg, setCfg] = useState<SyncConfig | null>(() => readJson<SyncConfig>(CFG_KEY));
   const [status, setStatus] = useState<SyncStatus>(() => (readJson<SyncConfig>(CFG_KEY) ? { kind: "idle" } : { kind: "off" }));
   const [lastSync, setLastSync] = useState<number | undefined>(() => readJson<SyncState>(STATE_KEY)?.lastSync);
@@ -106,21 +106,21 @@ export function useSync(storeArg: GardenStore) {
   const save = () => localStorage.setItem(STATE_KEY, JSON.stringify(st.current));
   const busy = useRef(false);
   const again = useRef(false);
-  const applied = useRef<Garden | null>(null); // a garden that came from GitHub (not a local edit)
-  const seen = useRef(storeArg.garden);
+  const applied = useRef<Workspace | null>(null); // a garden that came from GitHub (not a local edit)
+  const seen = useRef(storeArg.ws);
   const cfgRef = useRef(cfg);
   cfgRef.current = cfg;
 
-  const apply = useCallback((g: Garden, sha: string) => {
-    applied.current = g;
-    store.replace(g);
+  const apply = useCallback((w: Workspace, sha: string) => {
+    applied.current = w;
+    store.replace(w);
     st.current = { sha, dirty: false, lastSync: Date.now() };
     save();
     setLastSync(st.current.lastSync);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Record a successful sync of `synced`; edits made while it was in flight stay unsynced. */
-  const done = (sha: string, synced: Garden) => {
+  const done = (sha: string, synced: Workspace) => {
     const dirty = store.ref.current !== synced;
     if (dirty) again.current = true;
     st.current = { sha, dirty, lastSync: Date.now() };
@@ -145,17 +145,17 @@ export function useSync(storeArg: GardenStore) {
         // same file as last time; if it needed patching, this device was patched the same way on open
         if (s.dirty || remote.migrated) done(await push(c, mine, remote.sha), mine);
         else setStatus({ kind: "idle" });
-      } else if (JSON.stringify(remote.garden) === JSON.stringify(mine)) {
+      } else if (JSON.stringify(remote.ws) === JSON.stringify(mine)) {
         if (remote.migrated) done(await push(c, mine, remote.sha), mine);
         else done(remote.sha, mine);
       }
-      else if (!s.sha) setStatus({ kind: "conflict", remote: remote.garden, remoteSha: remote.sha, firstTime: true });
+      else if (!s.sha) setStatus({ kind: "conflict", remote: remote.ws, remoteSha: remote.sha, firstTime: true });
       else if (!s.dirty) {
-        apply(remote.garden, remote.sha);
+        apply(remote.ws, remote.sha);
         if (remote.migrated) { st.current.dirty = true; save(); again.current = true; } // upload the patched copy
         setStatus({ kind: "idle" });
       }
-      else setStatus({ kind: "conflict", remote: remote.garden, remoteSha: remote.sha, firstTime: false });
+      else setStatus({ kind: "conflict", remote: remote.ws, remoteSha: remote.sha, firstTime: false });
     } catch (e) {
       const err = e as SyncError;
       if (err.message === "changed-remotely") { again.current = true; setStatus({ kind: "idle" }); }
@@ -197,14 +197,14 @@ export function useSync(storeArg: GardenStore) {
 
   // local edits: mark unsynced and push a few seconds after the last change
   useEffect(() => {
-    if (storeArg.garden === seen.current) return;
-    seen.current = storeArg.garden;
+    if (storeArg.ws === seen.current) return;
+    seen.current = storeArg.ws;
     if (!cfg) return;
-    if (storeArg.garden === applied.current) return;
+    if (storeArg.ws === applied.current) return;
     if (!st.current.dirty) { st.current.dirty = true; save(); }
     const t = setTimeout(() => void sync(), PUSH_DELAY);
     return () => clearTimeout(t);
-  }, [storeArg.garden, cfg, sync]);
+  }, [storeArg.ws, cfg, sync]);
 
   // on open, when coming back to the tab, and every few minutes
   useEffect(() => {

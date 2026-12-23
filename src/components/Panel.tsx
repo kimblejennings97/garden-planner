@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Area, Fence, Garden, PathNode, Placement, WaterLine, PlantType, Result, Selection, Structure, Tree, Walkway } from "../types";
 import type { GardenStore } from "../store";
 import {
-  areaMetrics, ensurePlant, deleteSel, duplicateSel, isActive, newPlantType, pathLength, plantMap, resizeSel, rotateSel, season,
+  areaAt, areaMetrics, putInPot, ensurePlant, deleteSel, duplicateSel, isActive, newPlantType, pathLength, plantMap, resizeSel, rotateSel, season,
   selNodes, selPoints, setSelNodes, stones, transformSel, type Warning, POT_COLORS, clusterSpacing, clusters, footprintIn, potShape,
 } from "../model";
 import { applyAuto, bbox, isSmooth, nodesToD, polylineLength, rectNodes, round1 } from "../geometry";
@@ -85,7 +85,19 @@ function Details({ store, year, month, setMonth, sel, setSel, warnings, areaSun,
   } else if (sel.kind === "placement") {
     const p = season(g, year)?.placements.find((x) => x.id === sel.id);
     if (p) body = <PlacementDetails p={p} g={g} month={month} setMonth={setMonth} sunHours={sunDay ? sunHoursAt(p.at, sunDay) : undefined} sunDayLabel={sunDayLabel} warnings={warnings.filter((w) => w.placementId === p.id || w.otherId === p.id)}
-      edit={(fn) => edit((gg) => season(gg, year)?.placements.find((x) => x.id === p.id), fn)} />;
+      year={year} setSel={setSel}
+      putInPot={(potId) => {
+        let id: string | undefined;
+        store.commit((gg) => { id = putInPot(gg, year, p.id, potId); });
+        if (id && !potId) setSel({ kind: "area", id }, { zoom: false }); // a new pot: ready to size, colour and drag
+      }}
+      edit={(fn) => store.commit((gg) => {
+        const x = season(gg, year)?.placements.find((q) => q.id === p.id);
+        if (!x) return;
+        const was = { ...x.at };
+        fn(x);
+        if (x.at.x !== was.x || x.at.y !== was.y) x.areaId = areaAt(gg, year, x.at)?.id ?? ""; // moved by typing: in or out of a bed or pot
+      })} />;
   } else if (sel.kind === "plant") {
     const pt = find(g.plants);
     if (pt) body = <PlantDetails pt={pt} g={g} edit={(fn) => edit((gg) => gg.plants.find((x) => x.id === pt.id), fn)} />;
@@ -425,14 +437,27 @@ function WaterDetails({ w, edit }: { w: WaterLine; edit: (fn: (w: WaterLine) => 
 }
 
 const RESULTS: Result[] = ["great", "good", "so-so", "poor"];
-function PlacementDetails({ p, g, month, setMonth, edit, warnings, sunHours, sunDayLabel }: { p: Placement; g: Garden; month: number; setMonth: (m: number) => void; edit: (fn: (p: Placement) => void) => void; warnings: Warning[]; sunHours?: number; sunDayLabel: string }) {
+function PlacementDetails({ p, g, year, setSel, putInPot, month, setMonth, edit, warnings, sunHours, sunDayLabel }: { p: Placement; g: Garden; year: number; setSel: (s: Selection | null) => void; putInPot: (potId?: string) => void; month: number; setMonth: (m: number) => void; edit: (fn: (p: Placement) => void) => void; warnings: Warning[]; sunHours?: number; sunDayLabel: string }) {
   const pt = g.plants.find((x) => x.id === p.plantTypeId);
   const area = g.areas.find((a) => a.id === p.areaId);
+  const otherPots = g.areas.filter((a) => a.kind === "pot" && isActive(a, year) && a.id !== p.areaId);
   const options = [...g.plants].sort((a, b) => a.name.localeCompare(b.name)).map((x) => [x.id, x.name] as [string, string]);
   return (
     <section>
       <h3><i className="dot" style={{ background: pt?.color }} />{pt?.name ?? "Plant"}</h3>
       <p className="muted">{pt?.family} · spread {fmtLen(pt?.spreadIn ?? 0)} · {area ? `in ${area.code} ${area.name}` : "outside any bed"}</p>
+      <div className="btns">
+        {area?.kind === "pot"
+          ? <button onClick={() => setSel({ kind: "area", id: area.id })}>Select its pot</button>
+          : <button className="primary" title="Puts a new pot around this plant, right where it is" onClick={() => putInPot()}>Add to pot</button>}
+        {otherPots.length > 0 && (
+          <select aria-label="Move into another pot" value="" onChange={(e) => { if (e.target.value) putInPot(e.target.value); }}>
+            <option value="">{area?.kind === "pot" ? "Move to another pot…" : "Use a pot I have…"}</option>
+            {otherPots.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+          </select>
+        )}
+      </div>
+      {area?.kind === "pot" && <p className="hint">Drag the plant to take it out. To move them together, select the pot and drag that.</p>}
       {warnings.map((w, i) => <p key={i} className={"warn " + (w.kind === "overlap" ? "soft" : w.severe ? "hard" : "")}>{w.message}</p>)}
       {sunHours != null && pt && (() => {
         const need = pt.sun === "full" ? 6 : pt.sun === "part" ? 3 : 0;

@@ -165,7 +165,13 @@ export function selPoints(g: Garden, sel: Selection, year: number): Pt[] {
 export function transformSel(g: Garden, sel: Selection, year: number, f: (p: Pt) => Pt) {
   const fp = (p: Pt) => round1(f(p));
   switch (sel.kind) {
-    case "area": { const a = g.areas.find((x) => x.id === sel.id); if (a) a.shape = mapNodes(a.shape, f); break; }
+    case "area": { const a = g.areas.find((x) => x.id === sel.id); 
+      if (!a) break;
+      a.shape = mapNodes(a.shape, f);
+      // a pot carries its plants. It has one position for every year, so every year's plants go along.
+      if (a.kind === "pot") for (const s of g.seasons) for (const p of s.placements) if (p.areaId === a.id) p.at = fp(p.at);
+      break;
+    }
     case "path": { const w = g.paths.find((x) => x.id === sel.id); if (w) w.centerline = mapNodes(w.centerline, f); break; }
     case "structure": { const s = g.structures.find((x) => x.id === sel.id); if (s) s.outline = s.outline.map(fp); break; }
     case "fence": {
@@ -283,6 +289,38 @@ export function potShape(c: Pt, shape: PotShape, sizeIn: number): PathNode[] {
     { p: { x: c.x, y: c.y + r }, in: { x: c.x + k, y: c.y + r }, out: { x: c.x - k, y: c.y + r } },
     { p: { x: c.x - r, y: c.y }, in: { x: c.x - r, y: c.y + k }, out: { x: c.x - r, y: c.y - k } },
   ].map((n) => ({ p: round1(n.p), in: round1(n.in), out: round1(n.out) }));
+}
+/** Add an empty round pot centred on `c` (mutates g). */
+export function addPotAt(g: Garden, year: number, c: Pt, sizeIn = 16): Area {
+  const names = new Set(g.areas.map((a) => a.name));
+  let n = g.areas.filter((a) => a.kind === "pot").length + 1;
+  while (names.has("Pot " + n)) n++;
+  const pot: Area = {
+    id: uid("pot"), code: "P" + n, name: "Pot " + n, kind: "pot", shape: potShape(c, "round", sizeIn), raisedHeightIn: Math.round(sizeIn * 0.875),
+    pot: { shape: "round", sizeIn, color: POT_COLORS[0][0] }, activeFrom: year,
+  };
+  g.areas.push(pot);
+  return pot;
+}
+
+/** Put a placed plant in a pot: `potId`, or a new pot around it, sized to the plant. Returns the pot's id. */
+export function putInPot(g: Garden, year: number, placementId: string, potId?: string): string | undefined {
+  const s = season(g, year), p = s?.placements.find((x) => x.id === placementId);
+  const pt = p && plantMap(g).get(p.plantTypeId);
+  if (!s || !p || !pt) return undefined;
+  if (!potId) {
+    const size = Math.max(10, Math.min(30, Math.round(footprintIn(p, pt) * 0.7) * 2)); // ~70% of its spread, whole 2"
+    p.areaId = addPotAt(g, year, p.at, size).id;
+    return p.areaId;
+  }
+  const pot = g.areas.find((a) => a.id === potId);
+  if (!pot) return undefined;
+  // beside whatever is already in there
+  const m = areaMetrics(pot), n = s.placements.filter((x) => x.areaId === potId && x.id !== p.id).length;
+  const r = n ? Math.min(m.w, m.h) * 0.28 : 0, a = n * 2.4;
+  p.at = round1({ x: m.center.x + Math.cos(a) * r, y: m.center.y + Math.sin(a) * r });
+  p.areaId = potId;
+  return potId;
 }
 export const POT_COLORS: [string, string][] = [
   ["#b5653f", "Terracotta"], ["#d8cfc0", "Cream"], ["#4f6d7a", "Slate blue"], ["#2f3a36", "Charcoal"],

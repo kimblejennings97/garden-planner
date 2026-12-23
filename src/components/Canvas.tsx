@@ -19,7 +19,8 @@ export interface View { tx: number; ty: number; s: number } // screen = world * 
 type Drag =
   /** `pick`: what to select if the pointer comes up without moving (a click on something not yet selected). */
   | { type: "pan"; sx: number; sy: number; tx: number; ty: number; moved: boolean; pick?: Selection }
-  | { type: "move"; sel: Selection; start: Pt; base: Garden; moved: boolean; sx: number; sy: number }
+  /** `tap`: what a click (no drag) selects instead: a plant sitting in the selected pot. */
+  | { type: "move"; tap?: Selection; sel: Selection; start: Pt; base: Garden; moved: boolean; sx: number; sy: number }
   | { type: "node"; sel: Selection; index: number; part: "p" | "in" | "out"; insert?: boolean; start: Pt; base: Garden; moved: boolean; sx: number; sy: number }
   | { type: "pinch"; d0: number; mid0: Pt; view: View };
 
@@ -148,14 +149,14 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
   const multi = () => pointers.current.size > 1;
 
   const isSelected = (t: Selection) => !!sel && sel.kind === t.kind && sel.id === t.id;
-  const startMove = (e: RPE, target: Selection) => {
+  const startMove = (e: RPE, target: Selection, tap?: Selection) => {
     e.stopPropagation();
     if (multi()) return;
     // big things (beds, the house, fences, trees...) only move once they're selected: dragging one
     // that isn't selected pans the view, and a click selects it. Plants can be dragged straight away.
     if (!isSelected(target) && target.kind !== "placement") { startPan(e, target); return; }
     if (!isSelected(target)) setSel(target, { zoom: false });
-    drag.current = { type: "move", sel: target, start: toWorld(e.clientX, e.clientY), base: store.ref.current, moved: false, sx: e.clientX, sy: e.clientY };
+    drag.current = { type: "move", tap, sel: target, start: toWorld(e.clientX, e.clientY), base: store.ref.current, moved: false, sx: e.clientX, sy: e.clientY };
   };
   const startNode = (e: RPE, index: number, part: "p" | "in" | "out") => {
     e.stopPropagation();
@@ -241,7 +242,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
     const d = drag.current;
     if (d?.type === "pan" && !d.moved && e.button === 0) setSel(d.pick ?? null);
     // a plant that was clicked (not dragged): now fly to it
-    if (d?.type === "move" && !d.moved && d.sel.kind === "placement") setSel(d.sel);
+    if (d?.type === "move" && !d.moved && (d.tap || d.sel.kind === "placement")) setSel(d.tap ?? d.sel);
     if (d?.type === "node" && d.insert) {
       added.current = { t: performance.now(), x: e.clientX, y: e.clientY };
       if (!d.moved) {
@@ -272,7 +273,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
   // Handled here by position, because the svg captures the pointer and so receives every click itself.
   const onDbl = (e: React.MouseEvent) => {
     const a = added.current;
-    if (!sel || (performance.now() - a.t < 700 && Math.hypot(e.clientX - a.x, e.clientY - a.y) < 12)) return; // a fast double-click on a "+"
+    if (!sel || isPot || (performance.now() - a.t < 700 && Math.hypot(e.clientX - a.x, e.clientY - a.y) < 12)) return; // a fast double-click on a "+"
     const info = selNodes(g, sel);
     if (!info) return;
     const w = toWorld(e.clientX, e.clientY);
@@ -457,7 +458,12 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
           const w = warnBy.get(p.id);
           const selected = isSel("placement", p.id);
           return (
-            <g key={p.id} onPointerDown={(e) => startMove(e, { kind: "placement", id: p.id })} style={{ cursor: "grab" }} opacity={ghost ? 0.55 : 1}>
+            <g key={p.id} onPointerDown={(e) => {
+              const plant: Selection = { kind: "placement", id: p.id };
+              // with its pot selected, dragging the plant drags the pot (the plant often hides it completely)
+              if (isPot && p.areaId === sel?.id) startMove(e, { kind: "area", id: p.areaId }, plant);
+              else startMove(e, plant);
+            }} style={{ cursor: "grab" }} opacity={ghost ? 0.55 : 1}>
               {spots && <circle cx={p.at.x} cy={p.at.y} r={foot} fill="rgba(255,255,255,0.1)" stroke="rgba(0,0,0,0.3)" strokeWidth={px} strokeDasharray={`${3 * px} ${2 * px}`} />}
               {spots && spots.map((o, i) => (
                 <circle key={i} cx={p.at.x + o.x} cy={p.at.y + o.y} r={r} fill={ph === "indoors" ? "#b39ddb" : ghost ? "transparent" : phaseColor(pt.color, ph)} fillOpacity={0.8}
@@ -557,7 +563,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
                 </g>
               );
             })}
-            {selInfo.curves && selInfo.nodes.map((n, i) => sel.node === i && (
+            {!isPot && selInfo.curves && selInfo.nodes.map((n, i) => sel.node === i && (
               <g key={"h" + i}>
                 {(["in", "out"] as const).map((part) => {
                   const h = n[part];
@@ -572,7 +578,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
                 })}
               </g>
             ))}
-            {selInfo.nodes.map((n, i) => {
+            {!isPot && selInfo.nodes.map((n, i) => {
               const on = sel.node === i;
               const r = 6 * px;
               const common = {

@@ -5,7 +5,7 @@ import { AreaTable } from "./components/AreaTable";
 import { seedGarden, patchedOnLoad, useGarden } from "./store";
 import { migrate, PATCH_BASE } from "./migrations";
 import type { Garden, Selection } from "./types";
-import { selPoints, checks, copyPerennialsForward, deleteSel, duplicateSel, ensureSeason, selNodes, setSelNodes, uid, potShape, POT_COLORS } from "./model";
+import { selPoints, checks, copyPerennialsForward, deleteSel, duplicateSel, ensureSeason, selNodes, setSelNodes, uid, addPotAt } from "./model";
 import { bbox, rectNodes, round1, snapPt } from "./geometry";
 import { exportPng } from "./exportPng";
 import { SunBar, initialSun, parseDay, sunDateOf, type SunState } from "./components/SunBar";
@@ -184,11 +184,8 @@ export default function App() {
   };
   const addPot = () => {
     const c = viewCenter();
-    const id = uid("pot");
-    store.commit((gg) => {
-      const n = gg.areas.filter((a) => a.kind === "pot").length + 1;
-      gg.areas.push({ id, code: "P" + n, name: "Pot " + n, kind: "pot", shape: potShape(c, "round", 16), raisedHeightIn: 14, pot: { shape: "round", sizeIn: 16, color: POT_COLORS[0][0] }, activeFrom: year });
-    });
+    let id = "";
+    store.commit((gg) => { id = addPotAt(gg, year, c).id; });
     setSel({ kind: "area", id }); setTab("details");
   };
   const addPath = () => {

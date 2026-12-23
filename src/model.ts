@@ -249,7 +249,15 @@ export function duplicateSel(g: Garden, sel: Selection, year: number): Selection
   };
   let made: unknown = null;
   switch (sel.kind) {
-    case "area": { const c = copy(g.areas); if (c) c.code += "′"; made = c; break; }
+    case "area": {
+      const c = copy(g.areas);
+      if (c) c.code += "′";
+      // a pot is copied with its plants, in every year (the move below shifts them along with it)
+      if (c?.kind === "pot") for (const s of g.seasons)
+        s.placements.push(...s.placements.filter((p) => p.areaId === sel.id).map((p) => ({ ...clone(p), id: uid("p"), areaId: id })));
+      made = c;
+      break;
+    }
     case "path": made = copy(g.paths); break;
     case "structure": made = copy(g.structures); break;
     case "fence": made = copy(g.lot.fences); break;

@@ -2,14 +2,15 @@ import { useEffect, useRef, useState, type PointerEvent as RPE, type RefObject }
 import type { Area, Garden, PathNode, Pt, Selection, Structure, Walkway, WaterLine } from "../types";
 import type { GardenStore } from "../store";
 import {
-  add, centroid, dist, insertNode, isSmooth, len, mul, nearestOnPath, nodesToD, norm, round1,
-  smoothNode, snapPt, sub,
+  add, bez, centroid, dist, insertCurvePoint, insertNode, isSmooth, len, mul, nearestOnPath, nodesToD, norm, round1,
+  segments, snapPt, sub,
 } from "../geometry";
 import {
   areaAt, areaMetrics, clone, ensurePlant, isActive, plantMap, season, selNodes, setSelNodes, stones, transformSel, uid,
   type Warning, clusterSpacing, clusterSpots, footprintIn, plantCount,
 } from "../model";
 import { fmtLen } from "../format";
+import { sidePoints, sidesOf } from "../shapes";
 import { heatColor, towardSun, type AreaSun, type Shade, type SunPos } from "../sun";
 import { PHASE_SCALE, isGhost, phaseColor, phaseOf } from "../calendar";
 
@@ -19,7 +20,7 @@ type Drag =
   /** `pick`: what to select if the pointer comes up without moving (a click on something not yet selected). */
   | { type: "pan"; sx: number; sy: number; tx: number; ty: number; moved: boolean; pick?: Selection }
   | { type: "move"; sel: Selection; start: Pt; base: Garden; moved: boolean; sx: number; sy: number }
-  | { type: "node"; sel: Selection; index: number; part: "p" | "in" | "out"; start: Pt; base: Garden; moved: boolean; sx: number; sy: number }
+  | { type: "node"; sel: Selection; index: number; part: "p" | "in" | "out"; insert?: boolean; start: Pt; base: Garden; moved: boolean; sx: number; sy: number }
   | { type: "pinch"; d0: number; mid0: Pt; view: View };
 
 interface Props {
@@ -159,8 +160,19 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
   const startNode = (e: RPE, index: number, part: "p" | "in" | "out") => {
     e.stopPropagation();
     if (multi() || !sel) return;
-    setSel({ ...sel, node: index }, { zoom: false });
+    setSel({ ...sel, node: index, side: undefined }, { zoom: false });
     drag.current = { type: "node", sel: { ...sel, node: index }, index, part, start: toWorld(e.clientX, e.clientY), base: store.ref.current, moved: false, sx: e.clientX, sy: e.clientY };
+  };
+  /** Press a "+" on an edge: drag to pull out a curve there, or just click to add the point. */
+  const added = useRef({ t: -1e9, x: 0, y: 0 });
+  const startInsert = (e: RPE, seg: number) => {
+    e.stopPropagation();
+    if (multi() || !sel) return;
+    const base = clone(store.ref.current);
+    const info = selNodes(base, sel);
+    if (!info) return;
+    setSelNodes(base, sel, (info.curves ? insertCurvePoint : insertNode)(info.nodes, info.closed, seg, 0.5));
+    drag.current = { type: "node", sel: { ...sel, node: seg + 1, side: undefined }, index: seg + 1, part: "p", insert: true, start: toWorld(e.clientX, e.clientY), base, moved: false, sx: e.clientX, sy: e.clientY };
   };
   const onBgDown = (e: RPE) => {
     if (multi()) return;
@@ -190,6 +202,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
       if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 3) return;
       d.moved = true;
       store.checkpoint();
+      if (d.type === "node" && d.insert) setSel(d.sel, { zoom: false });
     }
     const w = toWorld(e.clientX, e.clientY);
     const next = clone(d.base);
@@ -206,11 +219,11 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
         let np = add(n.p, sub(w, d.start));
         if (snap) np = snapPt(np, snap);
         const delta = sub(np, n.p);
-        nodes[d.index] = { p: round1(np), ...(n.in ? { in: round1(add(n.in, delta)) } : {}), ...(n.out ? { out: round1(add(n.out, delta)) } : {}) };
+        nodes[d.index] = n.auto ? { p: round1(np), auto: true } : { p: round1(np), ...(n.in ? { in: round1(add(n.in, delta)) } : {}), ...(n.out ? { out: round1(add(n.out, delta)) } : {}) };
       } else {
         const h = round1(w);
         const other = d.part === "in" ? "out" : "in";
-        const upd: PathNode = { ...n, [d.part]: h };
+        const upd: PathNode = { ...n, auto: undefined, [d.part]: h }; // shaped by hand from now on
         const o = n[other];
         if (o && !e.altKey) {
           const dir = norm(sub(n.p, h));
@@ -229,6 +242,14 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
     if (d?.type === "pan" && !d.moved && e.button === 0) setSel(d.pick ?? null);
     // a plant that was clicked (not dragged): now fly to it
     if (d?.type === "move" && !d.moved && d.sel.kind === "placement") setSel(d.sel);
+    if (d?.type === "node" && d.insert) {
+      added.current = { t: performance.now(), x: e.clientX, y: e.clientY };
+      if (!d.moved) {
+        const ins = selNodes(d.base, d.sel);
+        if (ins) store.commit((gg) => setSelNodes(gg, d.sel, ins.nodes));
+        setSel(d.sel, { zoom: false });
+      }
+    }
     if (d?.type === "pinch") { drag.current = null; return; }
     if (pointers.current.size === 0) drag.current = null;
   };
@@ -247,28 +268,24 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
     setSel({ kind: "placement", id }, { zoom: false });
   };
 
-  // double-click a selected outline to add a node there
-  const onOutlineDbl = (e: React.MouseEvent) => {
-    if (!sel) return;
-    e.stopPropagation();
+  // Double-click a point: corner <-> curve. Double-click the selected outline: add a point there.
+  // Handled here by position, because the svg captures the pointer and so receives every click itself.
+  const onDbl = (e: React.MouseEvent) => {
+    const a = added.current;
+    if (!sel || (performance.now() - a.t < 700 && Math.hypot(e.clientX - a.x, e.clientY - a.y) < 12)) return; // a fast double-click on a "+"
     const info = selNodes(g, sel);
     if (!info) return;
     const w = toWorld(e.clientX, e.clientY);
+    const i = info.nodes.findIndex((n) => dist(n.p, w) < 11 * px);
+    if (i >= 0) {
+      if (!info.curves) return;
+      store.commit((gg) => setSelNodes(gg, sel, info.nodes.map((n, k) => (k !== i ? n : isSmooth(n) ? { p: n.p } : { p: n.p, auto: true }))));
+      return;
+    }
     const near = nearestOnPath(info.nodes, info.closed, w);
-    if (near.d > 12 * px + 6) return;
-    store.commit((gg) => setSelNodes(gg, sel, insertNode(info.nodes, info.closed, near.seg, near.t)));
-    setSel({ ...sel, node: near.seg + 1 }, { zoom: false });
-  };
-  const onNodeDbl = (e: React.MouseEvent, i: number) => {
-    e.stopPropagation();
-    if (!sel) return;
-    const info = selNodes(g, sel);
-    if (!info?.curves) return;
-    store.commit((gg) => {
-      const nodes = info.nodes.map((n) => ({ ...n }));
-      nodes[i] = isSmooth(nodes[i]) ? { p: nodes[i].p } : smoothNode(nodes, i, info.closed);
-      setSelNodes(gg, sel, nodes);
-    });
+    if (near.d > 12 * px) return;
+    store.commit((gg) => setSelNodes(gg, sel, (info.curves ? insertCurvePoint : insertNode)(info.nodes, info.closed, near.seg, near.t)));
+    setSel({ ...sel, node: near.seg + 1, side: undefined }, { zoom: false });
   };
 
   // ---------- render helpers ----------
@@ -309,7 +326,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
     const big = st.kind === "house" || st.kind === "garage" || st.kind === "driveway" || st.kind === "patio" || st.kind === "porch";
     const selected = isSel("structure", st.id);
     return (
-      <g key={st.id} onPointerDown={(e) => startMove(e, { kind: "structure", id: st.id })} onDoubleClick={selected ? onOutlineDbl : undefined} style={{ cursor: "move" }}>
+      <g key={st.id} onPointerDown={(e) => startMove(e, { kind: "structure", id: st.id })} style={{ cursor: "move" }}>
         <path d={polyD(st.outline)} fill={STRUCT_FILL[st.kind]} stroke={selected ? SEL : st.kind === "trellis_arch" ? "#6d4c41" : "#8a7d6a"}
           strokeWidth={(selected ? 2.5 : st.kind === "trellis_arch" ? 2 : 1.2) * px}
           strokeDasharray={st.kind === "trellis_arch" || st.estimated ? `${6 * px} ${4 * px}` : undefined}
@@ -323,7 +340,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
     const d = nodesToD(w.centerline, false);
     const selected = isSel("path", w.id);
     return (
-      <g key={w.id} onPointerDown={(e) => startMove(e, { kind: "path", id: w.id })} onDoubleClick={selected ? onOutlineDbl : undefined} style={{ cursor: "move" }}>
+      <g key={w.id} onPointerDown={(e) => startMove(e, { kind: "path", id: w.id })} style={{ cursor: "move" }}>
         <path d={d} fill="none" stroke={WALK_FILL[w.kind]} strokeWidth={w.widthIn} strokeLinecap="butt" />
         {stones(w).map((st, i) => {
           const z = w.stoneSizeIn || 16;
@@ -349,7 +366,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
       );
     }
     return (
-      <g key={a.id} onPointerDown={(e) => startMove(e, { kind: "area", id: a.id })} onDoubleClick={selected ? onOutlineDbl : undefined} style={{ cursor: "move" }}>
+      <g key={a.id} onPointerDown={(e) => startMove(e, { kind: "area", id: a.id })} style={{ cursor: "move" }}>
         <path d={nodesToD(a.shape, true)} fill={areaSun?.get(a.id) ? heatColor(areaSun.get(a.id)!.avg) : a.surface === "mulch" ? "#8a5a3c" : AREA_FILL[a.kind]} fillOpacity={areaSun ? 0.8 : 0.55}
           stroke={selected ? SEL : EDGE_STROKE[a.edging ?? "none"]} strokeWidth={(selected ? 2.5 : a.edging && a.edging !== "none" ? 2.5 : 1.3) * px}
           strokeDasharray={a.estimated && !selected ? `${6 * px} ${4 * px}` : undefined} />
@@ -377,6 +394,8 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
   const barPx = barFt * 12 * s;
 
   const selInfo = sel ? selNodes(g, sel) : null;
+  const selSide = selInfo && sel?.kind === "area" && sel.side != null ? sidesOf(selInfo.nodes).find((x) => x.from === sel.side) : undefined;
+  const isPot = sel?.kind === "area" && g.areas.find((a) => a.id === sel.id)?.kind === "pot"; // pots are shaped by their own fields
 
   return (
     <svg
@@ -388,6 +407,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
       onPointerDown={onBgDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
+      onDoubleClick={onDbl}
       onPointerCancel={onUp}
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
@@ -482,7 +502,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
           const d = "M" + f.points.map((p) => `${p.x},${p.y}`).join("L");
           const selected = isSel("fence", f.id);
           return (
-            <g key={f.id} onPointerDown={(e) => startMove(e, { kind: "fence", id: f.id })} onDoubleClick={selected ? onOutlineDbl : undefined} style={{ cursor: "move" }}>
+            <g key={f.id} onPointerDown={(e) => startMove(e, { kind: "fence", id: f.id })} style={{ cursor: "move" }}>
               <path d={d} fill="none" stroke={selected ? SEL : f.kind === "wood" ? "#795548" : "#78909c"} strokeWidth={(f.kind === "wood" ? 4 : 2.5) * px}
                 strokeDasharray={f.kind === "chainlink" ? `${4 * px} ${2 * px}` : undefined} />
               {f.gates?.map((gp, i) => <circle key={i} cx={gp.x} cy={gp.y} r={5 * px} fill="#ffb74d" stroke="#795548" strokeWidth={px} />)}
@@ -497,7 +517,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
           const selected = isSel("water", w.id);
           const style = WATER_STYLE[w.kind];
           return (
-            <g key={w.id} onPointerDown={(e) => startMove(e, { kind: "water", id: w.id })} onDoubleClick={selected ? onOutlineDbl : undefined} style={{ cursor: "move" }}>
+            <g key={w.id} onPointerDown={(e) => startMove(e, { kind: "water", id: w.id })} style={{ cursor: "move" }}>
               <path d={d} fill="none" stroke={selected ? SEL : style.color} strokeWidth={(selected ? style.w + 1.5 : style.w) * px} strokeLinejoin="round"
                 strokeDasharray={style.dash ? style.dash.map((x) => x * px).join(" ") : undefined} />
               <path d={d} fill="none" stroke="transparent" strokeWidth={14 * px} />
@@ -524,7 +544,20 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
         {/* node editing overlay */}
         {sel && selInfo && (
           <g data-noexport="1">
-            {selInfo.curves && selInfo.nodes.map((n, i) => (
+            {selSide && <path d={nodesToD(sidePoints(selInfo.nodes, selSide), false)} fill="none" stroke="#f9a825" strokeWidth={5 * px} strokeLinecap="round" style={{ pointerEvents: "none" }} />}
+            {!isPot && segments(selInfo.nodes, selInfo.closed).map((s, i) => {
+              if (dist(s[0], s[3]) < 40 * px) return null; // no room at this zoom
+              const m = bez(s, 0.5), a = 3.2 * px;
+              return (
+                <g key={"add" + i} style={{ cursor: "copy" }} onPointerDown={(e) => startInsert(e, i)}>
+                  <title>{selInfo.curves ? "Drag to bend this edge (adds a curve point)" : "Drag or click to add a point"}</title>
+                  <circle cx={m.x} cy={m.y} r={12 * px} fill="transparent" />
+                  <circle cx={m.x} cy={m.y} r={6.5 * px} fill="#fff" fillOpacity={0.9} stroke={SEL} strokeWidth={px} strokeDasharray={`${2.5 * px} ${1.5 * px}`} />
+                  <path d={`M${m.x - a},${m.y}h${2 * a}M${m.x},${m.y - a}v${2 * a}`} stroke={SEL} strokeWidth={1.5 * px} />
+                </g>
+              );
+            })}
+            {selInfo.curves && selInfo.nodes.map((n, i) => sel.node === i && (
               <g key={"h" + i}>
                 {(["in", "out"] as const).map((part) => {
                   const h = n[part];
@@ -544,7 +577,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
               const r = 6 * px;
               const common = {
                 fill: on ? SEL : "#fff", stroke: SEL, strokeWidth: 1.8 * px, style: { cursor: "pointer" },
-                onPointerDown: (e: RPE) => startNode(e, i, "p"), onDoubleClick: (e: React.MouseEvent) => onNodeDbl(e, i),
+                onPointerDown: (e: RPE) => startNode(e, i, "p"),
               };
               return isSmooth(n)
                 ? <circle key={"n" + i} cx={n.p.x} cy={n.p.y} r={r} {...common} />

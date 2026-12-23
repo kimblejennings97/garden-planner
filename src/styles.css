@@ -242,3 +242,9 @@ button.primary:disabled { opacity: 0.5; }
 .libfilters { display: flex; gap: 6px; margin: 6px 0; }
 .libfilters select { flex: 1; min-width: 0; }
 .libhead { margin: 12px 0 2px; font-size: 13px; position: sticky; top: 0; background: #fff; padding: 4px 0; z-index: 1; }
+
+.shapes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.shapes button { padding: 5px; background: #fff; border: 1px solid #d5dacb; border-radius: 6px; cursor: pointer; line-height: 0; }
+.shapes button:hover { border-color: #43a047; background: #f3f8ee; }
+.shapes svg { width: 100%; display: block; }
+.shapes path { fill: #c9a37a; stroke: #6d4c33; stroke-width: 2; stroke-linejoin: round; }

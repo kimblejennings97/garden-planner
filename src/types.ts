@@ -3,7 +3,8 @@
 
 export type Pt = { x: number; y: number };
 /** A node on a bezier path. `in`/`out` are absolute control-point positions. */
-export type PathNode = { p: Pt; in?: Pt; out?: Pt };
+/** `auto`: a curve point whose handles follow its neighbours, until a handle is dragged by hand. */
+export type PathNode = { p: Pt; in?: Pt; out?: Pt; auto?: boolean };
 
 export interface Garden {
   version: number;
@@ -209,4 +210,5 @@ export interface Selection {
   kind: SelKind;
   id: string;
   node?: number; // selected node index (areas, paths, structures, fences)
+  side?: number; // side of a bed picked in the panel: index of the corner it starts at
 }

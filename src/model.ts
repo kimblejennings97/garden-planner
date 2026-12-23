@@ -1,5 +1,5 @@
 import type { Area, Garden, PotShape, PathNode, Placement, PlantType, Pt, Selection, Walkway } from "./types";
-import {
+import { applyAuto,
   bbox, centroid, dist, mapNodes, pointInPolygon, pointsAlong, polygonArea, polylineLength,
   rotatePt, round1, sample,
 } from "./geometry";
@@ -207,8 +207,8 @@ export function selNodes(g: Garden, sel: Selection): { nodes: PathNode[]; closed
 }
 
 export function setSelNodes(g: Garden, sel: Selection, nodes: PathNode[]) {
-  if (sel.kind === "area") { const a = g.areas.find((x) => x.id === sel.id); if (a) a.shape = nodes; }
-  if (sel.kind === "path") { const w = g.paths.find((x) => x.id === sel.id); if (w) w.centerline = nodes; }
+  if (sel.kind === "area") { const a = g.areas.find((x) => x.id === sel.id); if (a) a.shape = applyAuto(nodes, true); }
+  if (sel.kind === "path") { const w = g.paths.find((x) => x.id === sel.id); if (w) w.centerline = applyAuto(nodes, false); }
   if (sel.kind === "structure") { const s = g.structures.find((x) => x.id === sel.id); if (s) s.outline = nodes.map((n) => n.p); }
   if (sel.kind === "fence") { const f = g.lot.fences.find((x) => x.id === sel.id); if (f) f.points = nodes.map((n) => n.p); }
   if (sel.kind === "water") { const w = g.water?.find((x) => x.id === sel.id); if (w) w.points = nodes.map((n) => n.p); }

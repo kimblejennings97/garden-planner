@@ -108,7 +108,7 @@ export function centroid(pts: Pt[]): Pt {
 
 // ---------- node-path transforms ----------
 const mapNode = (n: PathNode, f: (p: Pt) => Pt): PathNode => ({
-  p: f(n.p), ...(n.in ? { in: f(n.in) } : {}), ...(n.out ? { out: f(n.out) } : {}),
+  p: f(n.p), ...(n.in ? { in: f(n.in) } : {}), ...(n.out ? { out: f(n.out) } : {}), ...(n.auto ? { auto: true } : {}),
 });
 export const mapNodes = (nodes: PathNode[], f: (p: Pt) => Pt) => nodes.map((n) => mapNode(n, (p) => round1(f(p))));
 export const translatePts = (pts: Pt[], d: Pt) => pts.map((p) => round1(add(p, d)));
@@ -172,7 +172,22 @@ export function smoothNode(nodes: PathNode[], i: number, closed: boolean): PathN
   return res;
 }
 
-export const isSmooth = (n: PathNode) => !!(n.in || n.out);
+export const isSmooth = (n: PathNode) => !!(n.auto || n.in || n.out);
+
+/** Refresh the handles of automatic curve points after any point has moved. */
+export const applyAuto = (nodes: PathNode[], closed: boolean): PathNode[] =>
+  nodes.map((n, i) => (n.auto ? { ...smoothNode(nodes, i, closed), auto: true } : n));
+
+/** Add an automatic curve point on segment `seg` at `t`. */
+export function insertCurvePoint(nodes: PathNode[], closed: boolean, seg: number, t: number): PathNode[] {
+  const res = insertNode(nodes, closed, seg, t);
+  // splitting a curve gives its ends handles; a corner stays a corner
+  const next = (seg + 1) % nodes.length;
+  if (!isSmooth(nodes[seg])) res[seg] = nodes[seg];
+  if (!isSmooth(nodes[next])) res[next > seg ? next + 1 : next] = nodes[next];
+  res[seg + 1] = { p: res[seg + 1].p, auto: true };
+  return applyAuto(res, closed);
+}
 
 /** Points along an open path every `spacing` inches (centered on the run), with tangent angle in degrees. */
 export function pointsAlong(nodes: PathNode[], spacing: number): { p: Pt; angle: number }[] {

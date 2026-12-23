@@ -5,7 +5,8 @@ import {
   areaMetrics, ensurePlant, deleteSel, duplicateSel, isActive, newPlantType, pathLength, plantMap, resizeSel, rotateSel, season,
   selNodes, selPoints, setSelNodes, stones, transformSel, type Warning, POT_COLORS, clusterSpacing, clusters, footprintIn, potShape,
 } from "../model";
-import { bbox, isSmooth, polylineLength, round1, smoothNode } from "../geometry";
+import { applyAuto, bbox, isSmooth, nodesToD, polylineLength, rectNodes, round1 } from "../geometry";
+import { SHAPES, flipNodes, shapeLike, sideDefaults, sidesOf, styleSide, type ShapeId, type SideStyle } from "../shapes";
 import { fmtLen, fmtSqFt } from "../format";
 import { Check, LengthField, NumField, Row, Select, TextField } from "./Fields";
 import { sunClass, sunHoursAt, type AreaSun, type dayShadows } from "../sun";
@@ -23,7 +24,7 @@ interface Props {
   month: number;
   setMonth: (m: number) => void;
   sel: Selection | null;
-  setSel: (s: Selection | null) => void;
+  setSel: (s: Selection | null, opts?: { zoom?: boolean }) => void;
   warnings: Warning[];
   tab: Tab;
   setTab: (t: Tab) => void;
@@ -109,10 +110,16 @@ function Details({ store, year, month, setMonth, sel, setSel, warnings, areaSun,
             <button onClick={() => store.commit((gg) => rotateSel(gg, sel, year, -15))}>⟲ 15°</button>
             <button onClick={() => store.commit((gg) => rotateSel(gg, sel, year, 15))}>⟳ 15°</button>
             <button onClick={() => store.commit((gg) => rotateSel(gg, sel, year, 90))}>⟳ 90°</button>
+            {(sel.kind === "area" || sel.kind === "path") && (["x", "y"] as const).map((axis) => (
+              <button key={axis} title={axis === "x" ? "Mirror east–west" : "Mirror north–south"}
+                onClick={() => store.commit((gg) => { const cur = selNodes(gg, sel); if (cur) setSelNodes(gg, sel, flipNodes(cur.nodes, cur.closed, axis)); })}>
+                {axis === "x" ? "⇄ Flip" : "⇅ Flip"}
+              </button>
+            ))}
           </div>
         </section>
       )}
-      <NodeTools store={store} sel={sel} setSel={setSel} />
+      <NodeTools key={sel.kind + sel.id} store={store} sel={sel} setSel={setSel} />
       <div className="btns">
         <button onClick={() => { let ns: Selection | null = null; store.commit((gg) => { ns = duplicateSel(gg, sel, year); }); if (ns) setSel(ns); }}>Duplicate</button>
         <button className="danger" onClick={() => {
@@ -128,24 +135,48 @@ function Details({ store, year, month, setMonth, sel, setSel, warnings, areaSun,
 const moveBy = (g: Garden, sel: Selection, year: number, dx: number, dy: number) =>
   transformSel(g, sel, year, (p) => ({ x: p.x + dx, y: p.y + dy }));
 
-function NodeTools({ store, sel, setSel }: { store: GardenStore; sel: Selection; setSel: (s: Selection | null) => void }) {
+function NodeTools({ store, sel, setSel }: { store: GardenStore; sel: Selection; setSel: (s: Selection | null, opts?: { zoom?: boolean }) => void }) {
   const info = selNodes(store.garden, sel);
+  // trying one ready-made shape after another always starts from the outline you had before the first
+  const [tried, setTried] = useState<{ base: PathNode[]; result: string } | null>(null);
   if (!info) return null;
   const i = sel.node;
   const node = i != null ? info.nodes[i] : undefined;
   const setNodes = (fn: (nodes: PathNode[]) => PathNode[]) =>
     store.commit((gg) => { const cur = selNodes(gg, sel); if (cur) setSelNodes(gg, sel, fn(cur.nodes.map((n) => ({ ...n })))); });
   const minNodes = info.closed ? 3 : 2;
+  const area = sel.kind === "area" ? store.garden.areas.find((a) => a.id === sel.id) : undefined;
+  if (area?.kind === "pot") return null; // pots have their own shape and size fields
   return (
+    <>
+    {area && (
+      <section>
+        <h4>Start from a shape</h4>
+        <div className="shapes">
+          {SHAPES.map(([id, name]) => (
+            <button key={id} title={name} aria-label={name} onClick={() => {
+              const base = tried && tried.result === JSON.stringify(info.nodes) ? tried.base : info.nodes;
+              const next = applyAuto(shapeLike(base, id, store.garden.lot), true);
+              setTried({ base, result: JSON.stringify(next) });
+              setNodes(() => next); setSel({ ...sel, node: undefined, side: undefined }, { zoom: false }); }}>
+              <svg viewBox="-3 -3 66 42"><path d={SHAPE_ICONS[id]} /></svg>
+            </button>
+          ))}
+        </div>
+        <p className="hint">Keeps the bed's size and place. Reshape it from there, or use Undo to go back.</p>
+      </section>
+    )}
+    {area && <SideTools nodes={info.nodes} sel={sel} setSel={setSel} setNodes={setNodes} />}
     <section>
       <h4>Shape ({info.nodes.length} points)</h4>
       <p className="hint">
-        Drag points to reshape. Double-click the outline to add a point.
-        {info.curves && " Double-click a point to switch corner ↔ curve. Drag the round handles to bend; hold Alt to break symmetry."}
+        {info.curves
+          ? "Drag a + on the outline to pull out a curve. Drag points to move them. Round points are curves, square ones are corners: double-click to switch. Click a curve point to fine-tune it with its handles (Alt bends one side only)."
+          : "Drag points to reshape. Drag or click a + on the outline to add a point."}
       </p>
       {info.curves && (
         <div className="btns">
-          <button onClick={() => setNodes((ns) => ns.map((_, k) => smoothNode(ns, k, info.closed)))}>Make it all curvy</button>
+          <button onClick={() => setNodes((ns) => ns.map((n) => ({ p: n.p, auto: true })))}>Make it all curvy</button>
           <button onClick={() => setNodes((ns) => ns.map((n) => ({ p: n.p })))}>All corners</button>
         </div>
       )}
@@ -155,22 +186,68 @@ function NodeTools({ store, sel, setSel }: { store: GardenStore; sel: Selection;
           <Row label={`Point ${i + 1} y`}><LengthField value={node.p.y} min={-9999} onCommit={(y) => setNodes((ns) => { ns[i] = shiftNode(ns[i], 0, y - ns[i].p.y); return ns; })} /></Row>
           <div className="btns">
             {info.curves && (
-              <button onClick={() => setNodes((ns) => { ns[i] = isSmooth(ns[i]) ? { p: ns[i].p } : smoothNode(ns, i, info.closed); return ns; })}>
+              <button onClick={() => setNodes((ns) => { ns[i] = isSmooth(ns[i]) ? { p: ns[i].p } : { p: ns[i].p, auto: true }; return ns; })}>
                 {isSmooth(node) ? "Make corner" : "Make curve"}
               </button>
             )}
             <button disabled={info.nodes.length <= minNodes} onClick={() => { setNodes((ns) => ns.filter((_, k) => k !== i)); setSel({ ...sel, node: undefined }); }}>
               Delete point
             </button>
+            {node.auto === undefined && isSmooth(node) && (
+              <button title="Forget the hand-set handles and curve smoothly through the neighbouring points" onClick={() => setNodes((ns) => { ns[i] = { p: ns[i].p, auto: true }; return ns; })}>Smooth it</button>
+            )}
           </div>
         </>
       )}
     </section>
+    </>
   );
 }
-const shiftNode = (n: { p: { x: number; y: number }; in?: { x: number; y: number }; out?: { x: number; y: number } }, dx: number, dy: number) => {
+
+const SHAPE_ICONS = Object.fromEntries(SHAPES.map(([id]) => [id, nodesToD(shapeLike(rectNodes(0, 0, 60, 36), id, { width: 999, depth: 999 }), true)])) as Record<ShapeId, string>;
+
+/** Make one side of a bed straight, wavy or curved, leaving the other sides alone. */
+function SideTools({ nodes, sel, setSel, setNodes }: { nodes: PathNode[]; sel: Selection; setSel: (s: Selection | null, opts?: { zoom?: boolean }) => void; setNodes: (fn: (ns: PathNode[]) => PathNode[]) => void }) {
+  const sides = sidesOf(nodes);
+  const [style, setStyle] = useState<SideStyle | null>(null);
+  const [custom, setCustom] = useState<{ waves?: number; depth?: number }>({});
+  const side = sides.find((s) => s.from === sel.side);
+  const dflt = side ? sideDefaults(side) : { waves: 2, depth: 12 };
+  const waves = custom.waves ?? dflt.waves, depth = custom.depth ?? dflt.depth;
+  const apply = (st: SideStyle, w = waves, d = depth) => {
+    if (!side) return;
+    const res = styleSide(nodes, side, st, w, d);
+    setNodes(() => res.nodes);
+    setStyle(st);
+    setSel({ ...sel, node: undefined, side: res.from }, { zoom: false });
+  };
+  return (
+    <section>
+      <h4>Shape one side</h4>
+      {sides.length === 0
+        ? <p className="hint">This outline is one continuous curve. To shape a side on its own, make two or more of its points corners first.</p>
+        : <>
+          <div className="btns">
+            {sides.map((s) => (
+              <button key={s.from} className={s === side ? "primary" : ""} onClick={() => { setStyle(null); setCustom({}); setSel({ ...sel, node: undefined, side: s === side ? undefined : s.from }, { zoom: false }); }}>{s.name}</button>
+            ))}
+          </div>
+          {side && <>
+            <div className="btns">
+              {([["straight", "Straight"], ["wavy", "Wavy"], ["out", "Curve out"], ["in", "Curve in"]] as [SideStyle, string][]).map(([id, name]) => (
+                <button key={id} className={style === id ? "primary" : ""} onClick={() => apply(id)}>{name}</button>
+              ))}
+            </div>
+            {style === "wavy" && <Row label="Waves"><NumField value={waves} onCommit={(v) => { const w = Math.max(1, Math.min(20, Math.round(v ?? dflt.waves))); setCustom({ ...custom, waves: w }); apply("wavy", w); }} /></Row>}
+            {style && style !== "straight" && <Row label="Curve depth"><LengthField value={depth} min={1} onCommit={(v) => { setCustom({ ...custom, depth: v }); apply(style, waves, v); }} /></Row>}
+          </>}
+        </>}
+    </section>
+  );
+}
+const shiftNode = (n: PathNode, dx: number, dy: number): PathNode => {
   const f = (p: { x: number; y: number }) => round1({ x: p.x + dx, y: p.y + dy });
-  return { p: f(n.p), ...(n.in ? { in: f(n.in) } : {}), ...(n.out ? { out: f(n.out) } : {}) };
+  return { p: f(n.p), ...(n.in ? { in: f(n.in) } : {}), ...(n.out ? { out: f(n.out) } : {}), ...(n.auto ? { auto: true } : {}) };
 };
 
 const AREA_KINDS = [["raised", "Raised bed"], ["in_ground", "In-ground bed"], ["container", "Container"], ["stock_tank", "Stock tank"], ["pots", "Group of pots"], ["pot", "Pot"]] as [Area["kind"], string][];
@@ -545,7 +622,7 @@ function Overview({ g, year }: { g: Garden; year: number }) {
       <ul className="help">
         <li>Drag anywhere to pan (or two-finger scroll, arrow keys, right-drag, or hold Space). Scroll or pinch to zoom, or use the + − buttons.</li>
         <li>Click a bed, structure, tree, fence or plant to select it and zoom to it. Drag a selected thing to move it. Plants can be dragged right away.</li>
-        <li>Selected beds and paths show their points: drag points and round handles to make curves.</li>
+        <li>Selected beds and paths show their points. Drag a + on the outline to pull out a curve; the bed panel has ready-made shapes and wavy sides.</li>
         <li>Drag plants from the <b>Plants</b> tab onto a bed.</li>
         <li>Keys: Delete, Ctrl+D duplicate, Ctrl+Z / Ctrl+Y, Esc.</li>
       </ul>

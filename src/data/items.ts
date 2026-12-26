@@ -23,7 +23,10 @@ export interface Item {
   /** Comes only as part of this set (an id in ITEM_SETS). */
   partOf?: string;
   shop?: Shop;
-  build: (w: number, d: number, h: number, c: string) => Part[];
+  /** Room inside, as the listing gives it. */
+  inside?: string;
+  /** `open`: a shed with its doors open. */
+  build: (w: number, d: number, h: number, c: string, open?: boolean) => Part[];
 }
 
 const box = (x: number, y: number, z: number, sx: number, sy: number, sz: number, c: string, r?: [number, number, number]): Part => ({ k: "box", p: [x, y, z], s: [sx, sy, sz], c, r });
@@ -127,106 +130,111 @@ const slider = (w: number, d: number, h: number, c: string): Part[] => {
 };
 
 // ---------- sheds ----------
-const siding = (half: number, y0: number, y1: number, z: number, c: string): Part[] => {
-  const n = Math.max(2, Math.round((half * 2) / 8));
-  return Array.from({ length: n + 1 }, (_, i) => box(-half + (half * 2 * i) / n, (y0 + y1) / 2, z, 0.5, y1 - y0, 0.4, shade(c, -0.25)));
-};
-/** Double doors (single on a narrow shed) with white trim, on the front wall. */
-function shedDoors(w: number, wall: number, z: number, c: string): Part[] {
-  const dw = Math.min(60, w * 0.62), dh = Math.min(74, wall - 6), y = 3 + dh / 2, t = "#f1eee6", two = dw > 38;
-  return [
-    box(0, y, z + 0.4, dw, dh, 1, shade(c, -0.12)),
-    ...[-1, 1].map((i) => box((i * dw) / 2, y, z + 0.8, 2.6, dh + 2.6, 1.2, t)), box(0, 3 + dh, z + 0.8, dw + 2.6, 2.6, 1.2, t),
-    ...(two ? [box(0, y, z + 0.8, 1.6, dh, 1.2, t)] : []),
-    ...(two ? [-1, 1] : [0]).map((i) => box((i * dw) / 4, y, z + 0.8, two ? dw / 2 : dw, 2, 1, t)),
-    box(two ? 3 : dw / 2 - 5, y, z + 1.6, 1, 5, 1, METAL),
-  ];
-}
-function shed(profile: (w: number, h: number) => { wall: number; roof: [number, number][] }) {
-  return (w: number, d: number, h: number, c: string): Part[] => {
-    // sizes on a listing are the walls; the roof hangs over a little
-    const { wall, roof } = profile(w, h), o = 3, half = w / 2, t = 2.5, dark = "#4a4a4c";
-    const slopes = roof.slice(1).map((b, i): Part => {
-      const a = roof[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      return { k: "box", p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + t / 2, 0], s: [l + 1.5, t, d + o * 2], c: dark, r: [0, 0, Math.atan2(b[1] - a[1], b[0] - a[0])] };
-    });
-    return [
-      box(0, 1.5, 0, w, 3, d, "#6f6a62"),
-      { k: "sweep", axis: "z", from: -d / 2, to: d / 2, c, pts: [[-half, 3], [half, 3], ...[...roof].reverse()] },
-      ...slopes, ...siding(half, 3, wall, d / 2, c), ...siding(half, 3, wall, -d / 2, c),
-      ...[-1, 1].flatMap((i) => [-1, 1].map((j) => box(i * half, (3 + wall) / 2, (j * d) / 2, 3, wall - 3, 3, "#f1eee6"))),
-      ...shedDoors(w, wall, d / 2, c),
-    ];
-  };
-}
-const gable = shed((w, h) => { const r = Math.min(w * 0.25, h * 0.3), wall = h - r - 2.5; return { wall, roof: [[-w / 2, wall], [0, wall + r], [w / 2, wall]] }; });
-const barn = shed((w, h) => { const r = Math.min(w * 0.36, h * 0.38), wall = h - r - 2.5; return { wall, roof: [[-w / 2, wall], [-w * 0.32, wall + r * 0.68], [0, wall + r], [w * 0.32, wall + r * 0.68], [w / 2, wall]] }; });
-/** Roof falls to the back, so it can stand against a fence. */
-const leanTo = (w: number, d: number, h: number, c: string): Part[] => {
-  const drop = Math.min(10, d * 0.2), hi = h - 2.5, lo = hi - drop;
-  return [
-    box(0, 1.5, 0, w, 3, d, "#6f6a62"),
-    { k: "sweep", axis: "x", from: -w / 2, to: w / 2, c, pts: [[-d / 2, 3], [d / 2, 3], [d / 2, hi], [-d / 2, lo]] },
-    { k: "box", p: [0, (hi + lo) / 2 + 1.5, 0], s: [w + 5, 2.5, Math.hypot(d, drop) + 6], c: "#4a4a4c", r: [-Math.atan2(drop, d), 0, 0] },
-    ...siding(w / 2, 3, hi, d / 2, c), ...shedDoors(w, hi, d / 2, c),
-    ...[-1, 1].map((i) => box((i * w) / 2, (3 + hi) / 2, d / 2, 3, hi - 3, 3, "#f1eee6")),
-  ];
-};
-
-// ---------- real products (sizes from the listings' own size charts) ----------
+type Line = [number, number][];
 interface ShedLook {
-  /** "front" / "side": a flat roof that is highest at the front, or at the right-hand side as you face the door, dropping `drop` inches. */
-  roof: "gable" | "front" | "side"; rise?: number; drop?: number;
-  doorW: number; doorH: number; doorX?: number; single?: boolean; doorC?: string;
-  trim: string; frontC?: string; roofC: string; baseC: string; over?: [number, number];
+  /** Roof line across the front, left to right, for walls `w` wide and `h` tall at the top; or a flat roof falling from front to back. */
+  roof: ((w: number, h: number) => Line) | { drop: (d: number) => number };
+  /** Wall thickness: side walls, then front and back. Real ones come from the listing's inside size. */
+  wall: [number, number];
+  door: (w: number, eave: number) => [number, number]; doorX?: number;
+  /** How the doors open: a pair that swings (the default), one that swings, or a pair that slides behind the wall. */
+  opens?: "single" | "slide";
+  trim: string; frontC?: string; doorC?: string; roofC: string; baseC: string;
+  /** Roof overhang at the sides, then front and back. */
+  over: [number, number];
   /** Windows: small ones at the top of the doors, or one on the left-hand wall. */
-  panes?: "doors" | "side"; vents?: string; lap?: boolean;
+  panes?: "doors" | "side";
+  vents?: { c: string; x: number[]; up: number };
+  /** Lapped boards instead of upright panels. */
+  lap?: boolean;
 }
-/** A shed drawn to match one real listing. */
-const realShed = (o: ShedLook) => (w: number, d: number, h: number, c: string): Part[] => {
-  const half = w / 2, f = d / 2, t = 2, [ox, oz] = o.over ?? [2, 2], front = o.frontC ?? c, door = o.doorC ?? front;
-  const out: Part[] = [box(0, 1, 0, w, 2, d, o.baseC)];
-  let wallF: number;
-  if (o.roof === "gable") {
-    const rise = o.rise ?? 12, eave = h - rise - t; wallF = eave;
-    out.push({ k: "sweep", axis: "z", from: -f, to: f, c, pts: [[-half, 2], [half, 2], [half, eave], [0, h - t], [-half, eave]] });
-    const a = Math.atan2(rise, half), run = half + ox, l = run / Math.cos(a);
-    for (const i of [-1, 1]) out.push({ k: "box", p: [(i * run) / 2, h - t / 2 - (run / 2) * Math.tan(a), 0], s: [l, t, d + oz * 2], c: o.roofC, r: [0, 0, -i * a] });
-    if (front !== c) out.push({ k: "sweep", axis: "z", from: f, to: f + 0.4, c: front, pts: [[-half, 2], [half, 2], [half, eave], [0, h - t], [-half, eave]] });
+const peak = (rise: number) => (w: number, h: number): Line => [[-w / 2, h - rise], [0, h], [w / 2, h - rise]];
+/** Turn a door leaf's part about its hinge. */
+const swing2 = (p: Part, hx: number, hz: number, a: number): Part => {
+  if (p.k === "sweep") return p;
+  const [x, y, z] = p.p, u = x - hx, v = z - hz;
+  return { ...p, p: [hx + u * Math.cos(a) + v * Math.sin(a), y, hz - u * Math.sin(a) + v * Math.cos(a)], r: [0, a, 0] };
+};
+/** A hollow shed. The sizes are its walls; the roof hangs over a little. */
+const shed = (o: ShedLook) => (w: number, d: number, h: number, c: string, open = false): Part[] => {
+  const half = w / 2, f = d / 2, t = 2, B = 2, [tw, td] = o.wall, [ox, oz] = o.over, top = h - t;
+  const front = o.frontC ?? c, door = o.doorC ?? front, out: Part[] = [box(0, B / 2, 0, w, B, d, o.baseC)];
+  const gabled = typeof o.roof === "function", drop = typeof o.roof === "function" ? 0 : o.roof.drop(d);
+  const line: Line = typeof o.roof === "function" ? o.roof(w, top) : [[-half, top], [half, top]];
+  const eaves = [line[0][1], line[line.length - 1][1]], eave = Math.min(...eaves), low = eave - drop;
+  const [dw, dhMax] = o.door(w, eave), dx = o.doorX ?? 0, dh = Math.min(dhMax, eave - B - 1), dTop = B + dh, L = dx - dw / 2, R = dx + dw / 2;
+
+  // walls, with a hole for the doors
+  out.push({ k: "sweep", axis: "z", from: f - td, to: f, c: front, pts: [[-half, B], [L, B], [L, dTop], [R, dTop], [R, B], [half, B], ...[...line].reverse()] });
+  if (gabled) {
+    out.push({ k: "sweep", axis: "z", from: -f, to: -f + td, c, pts: [[-half, B], [half, B], ...[...line].reverse()] });
+    [-1, 1].forEach((i, n) => out.push(box(i * (half - tw / 2), (B + eaves[n]) / 2, 0, tw, eaves[n] - B, d - td * 2, c)));
   } else {
-    const drop = o.drop ?? 6, hi = h - t, lo = hi - drop, side = o.roof === "side", a = Math.atan2(drop, side ? w : d);
-    wallF = side ? lo : hi;
-    out.push(side ? { k: "sweep", axis: "z", from: -f, to: f, c, pts: [[-half, 2], [half, 2], [half, hi], [-half, lo]] } : { k: "sweep", axis: "x", from: -half, to: half, c, pts: [[-f, 2], [f, 2], [f, hi], [-f, lo]] });
-    out.push({ k: "box", p: [0, (hi + lo) / 2 + t / 2, 0], s: side ? [Math.hypot(w, drop) + ox * 2, t, d + oz * 2] : [w + ox * 2, t, Math.hypot(d, drop) + oz * 2], c: o.roofC, r: side ? [0, 0, a] : [-a, 0, 0] });
+    out.push(box(0, (B + low) / 2, -f + td / 2, w, low - B, td, c));
+    for (const i of [-1, 1]) out.push({ k: "sweep", axis: "x", from: i < 0 ? -half : half - tw, to: i < 0 ? -half + tw : half, c, pts: [[-f, B], [f, B], [f, top], [-f, low]] });
   }
-  // wall panels: upright ribs, or lapped boards
-  const low = o.roof === "gable" ? wallF : Math.min(wallF, h - t - (o.drop ?? 6));
-  const line = shade(c, -0.22), fline = shade(front, -0.22);
-  if (o.lap) for (let y = 9; y < low - 2; y += 7) out.push(box(0, y, 0, w + 0.5, 0.35, d + 0.5, line));
-  else {
-    const nx = Math.round(w / 6), nz = Math.round(d / 6);
-    for (let i = 1; i < nx; i++) for (const j of [-1, 1]) out.push(box(-half + (w * i) / nx, (2 + low) / 2, j * (f + 0.2), 0.5, low - 2, 0.6, j > 0 ? fline : line));
-    for (let i = 1; i < nz; i++) out.push(box(0, (2 + low) / 2, -f + (d * i) / nz, w + 0.7, low - 2, 0.5, line));
-  }
-  for (const i of [-1, 1]) for (const j of [-1, 1]) out.push(box(i * (half - 0.6), (2 + low) / 2, j * (f - 0.6), 2.4, low - 2, 2.4, o.trim));
-  // doors
-  const dx = o.doorX ?? 0, dh = Math.min(o.doorH, wallF - 3), y = 2.5 + dh / 2, z = f + 1, leaf = o.single ? o.doorW : o.doorW / 2;
-  out.push(box(dx, y, f + 0.6, o.doorW + 3, dh + 2, 0.9, o.trim));
-  for (const i of o.single ? [0] : [-1, 1]) {
-    const x = dx + (i * leaf) / 2;
-    out.push(box(x, y, z, leaf - 0.7, dh, 1, door));
-    if (o.lap) for (let q = 9; q < dh; q += 7) out.push(box(x, q, z + 0.45, leaf - 0.7, 0.35, 0.3, shade(door, -0.22)));
-    else for (let q = 1; q < Math.round(leaf / 6); q++) out.push(box(x - leaf / 2 + (leaf * q) / Math.round(leaf / 6), y, z + 0.45, 0.4, dh, 0.3, shade(door, -0.25)));
-    if (o.panes === "doors") {
-      const py = 2.5 + dh - 15;
-      out.push(box(x, py, z + 0.5, 15, 17, 0.8, shade(door, -0.3)), ...[-1, 1].flatMap((a) => [-1, 1].map((b) => box(x + a * 3.4, py + b * 4, z + 0.8, 5.8, 6.8, 0.6, "#a9bcc6"))));
+  // roof
+  if (!gabled) out.push({ k: "box", p: [0, top - drop / 2 + t / 2, 0], s: [w + ox * 2, t, Math.hypot(d, drop) + oz * 2], c: o.roofC, r: [-Math.atan2(drop, d), 0, 0] });
+  else line.slice(1).forEach((b, i) => {
+    const a = line[i], g = Math.atan2(b[1] - a[1], b[0] - a[0]), l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const s0 = i === 0 ? ox : 0.4, s1 = i === line.length - 2 ? ox : 0.4, m = l / 2 + (s1 - s0) / 2; // overhang only at the eaves
+    out.push({ k: "box", p: [a[0] + Math.cos(g) * m - Math.sin(g) * (t / 2), a[1] + Math.sin(g) * m + Math.cos(g) * (t / 2), 0], s: [l + s0 + s1, t, d + oz * 2], c: o.roofC, r: [0, 0, g] });
+  });
+  // panel lines on each wall
+  const dark = shade(c, -0.22), fdark = shade(front, -0.22);
+  if (o.lap) for (let y = 9; y < low - 2; y += 7) {
+    for (const i of [-1, 1]) out.push(box(i * (half + 0.1), y, 0, 0.3, 0.35, d, dark));
+    out.push(box(0, y, -f - 0.1, w, 0.35, 0.3, dark), box((-half + L) / 2, y, f + 0.1, L + half, 0.35, 0.3, fdark), box((R + half) / 2, y, f + 0.1, half - R, 0.35, 0.3, fdark));
+  } else {
+    const nx = Math.max(2, Math.round(w / 6)), nz = Math.max(2, Math.round(d / 6)), y = (B + low) / 2;
+    for (let i = 1; i < nx; i++) {
+      const x = -half + (w * i) / nx;
+      out.push(box(x, y, -f - 0.15, 0.5, low - B, 0.4, dark));
+      if (x < L - 1 || x > R + 1) out.push(box(x, y, f + 0.15, 0.5, low - B, 0.4, fdark));
     }
+    for (let i = 1; i < nz; i++) for (const j of [-1, 1]) out.push(box(j * (half + 0.15), y, -f + (d * i) / nz, 0.4, low - B, 0.5, dark));
   }
-  out.push(box(o.single ? dx + leaf / 2 - 3.5 : dx + 2.6, 2.5 + dh * 0.52, z + 1, 1.6, 6, 1.2, "#1f2022"));
-  if (o.panes === "side") out.push(box(-half - 0.2, low * 0.66, 0, 1, 24, 15, o.trim), box(-half - 0.6, low * 0.66, 0, 0.8, 21, 12, "#a9bcc6"), box(-half - 0.9, low * 0.66, 0, 0.6, 21, 1, o.trim), box(-half - 0.9, low * 0.66, 0, 0.6, 1, 12, o.trim));
-  if (o.vents) for (const i of o.roof === "side" ? [half - 10] : !o.lap ? [-5, 5] : [0]) out.push(box(i, o.roof === "gable" ? wallF + (o.rise ?? 12) * 0.42 : h - 6, f + 0.6, 8, 3.4, 0.7, o.vents));
+  for (const i of [-1, 1]) for (const j of [-1, 1]) {
+    const tall = !gabled ? (j > 0 ? top : low) : eaves[i < 0 ? 0 : 1];
+    out.push(box(i * (half - 0.9), (B + tall) / 2, j * (f - 0.9), 2.4, tall - B, 2.4, o.trim));
+  }
+  // inside: pale linings, and a floor marked off in feet
+  if (open) {
+    const pale = shade(c, 0.45), iw = w - tw * 2, id = d - td * 2;
+    out.push(box(0, B + 0.2, 0, iw, 0.4, id, "#8c8a85"), box(0, (B + low) / 2, -f + td + 0.15, iw, low - B, 0.3, pale));
+    for (const i of [-1, 1]) out.push(box(i * (half - tw - 0.15), (B + low) / 2, 0, 0.3, low - B, id, pale));
+    for (let x = 12; x < iw; x += 12) out.push(box(-iw / 2 + x, B + 0.45, 0, 0.5, 0.2, id, "#f4f1e8"));
+    for (let z = 12; z < id; z += 12) out.push(box(0, B + 0.45, -id / 2 + z, iw, 0.2, 0.5, "#f4f1e8"));
+  }
+  // door frame, then the doors
+  for (const x of [L - 0.8, R + 0.8]) out.push(box(x, B + dh / 2, f + 0.4, 1.8, dh, 1.2, o.trim));
+  out.push(box(dx, dTop + 0.8, f + 0.4, dw + 3.4, 1.8, 1.2, o.trim));
+  const single = o.opens === "single", leaf = single ? dw : dw / 2, z = f + 0.6, y = B + 0.4 + (dh - 0.6) / 2, hgt = dh - 0.6;
+  for (const i of single ? [1] : [-1, 1]) {
+    const x = single ? dx : dx + (i * leaf) / 2, n = Math.max(2, Math.round(leaf / 6)), g: Part[] = [box(x, y, z, leaf - 0.5, hgt, 1, door)];
+    if (o.lap) for (let q = 9; q < dh; q += 7) g.push(box(x, q, z + 0.45, leaf - 0.5, 0.35, 0.3, shade(door, -0.22)));
+    else for (let q = 1; q < n; q++) g.push(box(x - leaf / 2 + (leaf * q) / n, y, z + 0.45, 0.4, hgt, 0.3, shade(door, -0.25)));
+    if (o.panes === "doors") {
+      const py = dTop - 14.5;
+      g.push(box(x, py, z + 0.2, 15, 17, 1.6, shade(door, -0.3)));
+      for (const a of [-1, 1]) for (const b of [-1, 1]) g.push(box(x + a * 3.4, py + b * 4, z + 0.2, 5.8, 6.8, 2, "#a9bcc6"));
+    }
+    if (i > 0) g.push(box(single ? L + 3.5 : dx + 2.6, B + dh * 0.52, z + 1, 1.6, 6, 1.2, "#1f2022"));
+    if (!open) out.push(...g);
+    else if (o.opens === "slide") out.push(...g.map((q): Part => (q.k === "sweep" ? q : { ...q, p: [q.p[0] + i * (leaf - 2), q.p[1], q.p[2] - td - 2.2] })));
+    else out.push(...g.map((q) => swing2(q, i > 0 ? R : L, f + 1, (i * 110 * Math.PI) / 180)));
+  }
+  if (o.panes === "side") for (const [sx, sy, sz, k] of [[0.9, 24, 15, 0], [0.9, 21, 12, 1], [0.6, 21, 1, 2], [0.6, 1, 12, 2]]) out.push(box(-half - 0.1 - k * 0.3, low * 0.66, 0, sx, sy, sz, k === 1 ? "#a9bcc6" : o.trim));
+  if (o.vents) for (const x of o.vents.x) out.push(box(x < 900 ? x : half - 10, dTop + o.vents.up, f + 0.3, 8, 3.4, 0.7, o.vents.c));
   return out;
 };
+const WOODEN = { wall: [3.5, 3.5] as [number, number], door: (w: number, eave: number): [number, number] => [Math.min(60, w * 0.62), Math.min(74, eave - 5)], trim: "#f1eee6", roofC: "#4a4a4c", baseC: "#6f6a62", over: [3, 3] as [number, number] };
+const gable = shed({ ...WOODEN, roof: (w, h) => peak(Math.min(w * 0.25, h * 0.3))(w, h) });
+const barn = shed({ ...WOODEN, roof: (w, h) => { const r = Math.min(w * 0.36, h * 0.38), e = h - r; return [[-w / 2, e], [-w * 0.32, e + r * 0.68], [0, h], [w * 0.32, e + r * 0.68], [w / 2, e]]; } });
+/** Roof falls to the back, so it can stand against a fence. */
+const leanTo = shed({ ...WOODEN, roof: { drop: (d) => Math.min(10, d * 0.2) } });
+
+// ---------- real products (sizes from the listings' own size charts) ----------
 const lowes = "https://www.lowes.com/pd/", SEEN = "Dec 26, 2026";
 const soft = (x: number, y: number, z: number, sx: number, sy: number, sz: number, c: string, r?: [number, number, number]): Part => ({ k: "box", p: [x, y, z], s: [sx, sy, sz], c, r, m: "soft" });
 const woven = (x: number, y: number, z: number, sx: number, sy: number, sz: number): Part => ({ k: "box", p: [x, y, z], s: [sx, sy, sz], c: RATTAN, m: "wicker" });
@@ -292,19 +300,24 @@ export const ITEMS: Item[] = [
   { id: "heater", name: "Patio heater", group: "Porch extras", w: 32, d: 32, h: 87, color: "#5a5048", build: heater },
   { id: "shed_veikous_4x6", name: "Veikous 4×6 steel lean-to", group: "Sheds", w: 51.6, d: 70.6, h: 77.1, color: "#5d6370",
     shop: { store: "Lowe's", price: "$265.44", seen: SEEN, note: "4.3 stars from 151 reviews. No floor.", url: lowes + "VEIKOUS-4-ft-x-6-ft-Galvanized-Steel-Storage-lean-to-shed-Green/5014012639" },
-    build: realShed({ roof: "side", drop: 12, doorW: 21.8, doorH: 60, doorX: -1, single: true, doorC: "#3f444e", trim: "#565c68", roofC: "#474d58", baseC: "#8d9094", over: [2, 2], vents: "#444a55" }) },
+    inside: "50.5″ wide and 68.8″ deep, by the listing",
+    build: shed({ roof: (w, h) => [[-w / 2, h - 12], [w / 2, h]], wall: [0.6, 0.9], door: () => [21.8, 60], doorX: -1, opens: "single", doorC: "#3f444e", trim: "#565c68", roofC: "#474d58", baseC: "#8d9094", over: [2, 2], vents: { c: "#444a55", x: [999], up: 5 } }) },
   { id: "shed_outsunny_7x4", name: "Outsunny 7×4 steel", group: "Sheds", w: 80, d: 46, h: 72.8, color: "#6e665f",
     shop: { store: "Lowe's", price: "$273.98", seen: SEEN, note: "4.1 stars from 79 reviews. Sliding doors. Comes with a floor frame, not a floor.", url: lowes + "Outsunny-Outsunny-7-x-4-Metal-Outdoor-Shed-Organizer-and-Garden-Storage-with-4-Vents-for-Airflow-and-2-Easy-Sliding-Doors-White-Grey/5001960161" },
-    build: realShed({ roof: "gable", rise: 10, doorW: 37.8, doorH: 59.8, trim: "#e6e6e2", roofC: "#8d979d", baseC: "#d9d9d5", over: [1.9, 2.6], vents: "#e6e6e2" }) },
+    inside: "6.7 × 3.8 ft by the listing, about the same as outside",
+    build: shed({ roof: peak(10), wall: [0.5, 0.5], door: () => [37.8, 59.8], opens: "slide", trim: "#e6e6e2", roofC: "#8d979d", baseC: "#d9d9d5", over: [1.9, 2.6], vents: { c: "#e6e6e2", x: [-5, 5], up: 4 } }) },
   { id: "shed_lofka_6x4", name: "Lofka 6×4 resin", group: "Sheds", w: 67.1, d: 48.6, h: 82.7, color: "#a3a6a8",
     shop: { store: "Lowe's", price: "$419.99", was: "$799.99", seen: SEEN, note: "4.0 stars from 10 reviews. Floor included. Sold and shipped by another seller, HOMECORE LLC.", url: lowes + "Lofka-6x4-FT-Resin-Storage-Shed-Plastic-Shed-with-Lockable-Doors-for-Garden-Backyard/9149515" },
-    build: realShed({ roof: "gable", rise: 13, doorW: 48.2, doorH: 68.3, trim: "#eceeee", roofC: "#c9cccd", baseC: "#2c2d2f", panes: "side", vents: "#eceeee", lap: true }) },
+    inside: "nearly the outside size: the walls are about half an inch thick",
+    build: shed({ roof: peak(13), wall: [0.5, 0.5], door: () => [48.2, 68.3], trim: "#eceeee", roofC: "#c9cccd", baseC: "#2c2d2f", over: [2, 2], panes: "side", vents: { c: "#eceeee", x: [0], up: 5.5 }, lap: true }) },
   { id: "shed_craftsman_6x4", name: "Craftsman 6×4 resin", group: "Sheds", w: 69.5, d: 44.3, h: 77.5, color: "#85878a",
     shop: { store: "Lowe's", price: "$549.00", seen: SEEN, note: "4.5 stars from 84 reviews. Floor included.", url: lowes + "CRAFTSMAN-6-ft-x-4-ft-Vertical-Gray-Lean-to-Roof-Plastic-Resin-Storage-Shed/5019104655" },
-    build: realShed({ roof: "front", drop: 4, doorW: 63, doorH: 70, trim: "#74767a", roofC: "#2b2c2e", baseC: "#2b2c2e", over: [0.6, 0.6] }) },
+    inside: "65.5″ wide, 38.5″ deep and 74.8″ tall, by the listing",
+    build: shed({ roof: { drop: () => 4 }, wall: [2, 2.9], door: () => [64, 72], trim: "#74767a", roofC: "#2b2c2e", baseC: "#2b2c2e", over: [0.6, 0.6] }) },
   { id: "shed_keter_6x4", name: "Keter Darwin 6×4 resin", group: "Sheds", w: 75, d: 48, h: 87, color: "#808286",
     shop: { store: "Lowe's", price: "$599.00", seen: SEEN, note: "4.0 stars from 65 reviews. Floor included.", url: lowes + "Keter-Darwin-6x4-Grey-Black-Door/5016719459" },
-    build: realShed({ roof: "gable", rise: 11, doorW: 46.9, doorH: 73.9, trim: "#3e4043", frontC: "#4d4f53", roofC: "#4b4c50", baseC: "#2b2c2e", panes: "doors" }) },
+    inside: "69″ wide, 44.5″ deep and 83.5″ tall at the peak, by the listing",
+    build: shed({ roof: peak(11), wall: [3, 1.75], door: () => [46.9, 73.9], trim: "#3e4043", frontC: "#4d4f53", roofC: "#4b4c50", baseC: "#2b2c2e", over: [2, 2], panes: "doors" }) },
   { id: "shed_lean_6x4", name: "Lean-to 6×4", group: "Sheds", w: 72, d: 48, h: 84, color: "#8a9a86", build: leanTo },
   { id: "shed_6x6", name: "Gable 6×6", group: "Sheds", w: 72, d: 72, h: 90, color: "#b8a88c", build: gable },
   { id: "shed_7x7", name: "Resin 7×7", group: "Sheds", w: 84, d: 84, h: 90, color: "#c8bda8", build: gable },

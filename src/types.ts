@@ -82,6 +82,8 @@ export interface Structure {
   item?: string;
   /** Pieces added together as one set share this. */
   set?: string;
+  /** A shed with its doors open in 3D. */
+  open?: boolean;
   /** Move, turn and delete the whole set as one. */
   together?: boolean;
   label?: string;

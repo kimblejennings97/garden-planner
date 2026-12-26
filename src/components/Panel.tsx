@@ -75,6 +75,7 @@ function Details({ store, year, month, setMonth, sel, setSel, warnings, areaSun,
   } else if (sel.kind === "structure") {
     const st = find(g.structures);
     if (st?.item) body = <ItemDetails st={st} g={g} year={year} edit={(fn) => edit((gg) => gg.structures.find((x) => x.id === st.id), fn)}
+      openDoors={(on) => { store.commit((gg) => { const x = gg.structures.find((q) => q.id === st.id); if (x) x.open = on || undefined; }); setSel(sel); }}
       swap={(id) => { store.commit((gg) => swapItem(gg, st.id, id)); }}
       together={(on) => store.commit((gg) => { for (const x of gg.structures) if (x.set === st.set) x.together = on || undefined; })}
       removeSet={() => { store.commit((gg) => { gg.structures = gg.structures.filter((x) => x.set !== st.set); }); setSel(null); }} />;
@@ -390,7 +391,7 @@ function PathDetails({ w, edit }: { w: Walkway; edit: (fn: (w: Walkway) => void)
 
 const STRUCT_KINDS = ["house", "garage", "patio", "porch", "driveway", "ac_unit", "rain_barrel", "trellis_arch", "birdbath", "step", "spigot", "slab", "ramp", "other"] as const;
 /** A piece of furniture or a shed: try others in its place, set a real product's size, see whether it fits. */
-function ItemDetails({ st, g, year, edit, swap, together, removeSet }: { together: (on: boolean) => void; removeSet: () => void; st: Structure; g: Garden; year: number; edit: (fn: (s: Structure) => void) => void; swap: (id: string) => void }) {
+function ItemDetails({ st, g, year, edit, swap, together, removeSet, openDoors }: { openDoors: (on: boolean) => void; together: (on: boolean) => void; removeSet: () => void; st: Structure; g: Garden; year: number; edit: (fn: (s: Structure) => void) => void; swap: (id: string) => void }) {
   const item = itemOf(st), f = itemFrame(st), fixture = item?.group === "Fixtures", shed = item?.group === "Sheds";
   const product = item?.partOf ? ITEM_SETS.find((s) => s.id === item.partOf) : undefined;
   const mates = st.set ? g.structures.filter((x) => x.set === st.set).length : 0;
@@ -403,6 +404,12 @@ function ItemDetails({ st, g, year, edit, swap, together, removeSet }: { togethe
       )}
       {item?.shop && (
         <p className="small">{item.shop.price} at {item.shop.store} on {item.shop.seen}{item.shop.was ? ` (regular ${item.shop.was})` : ""}. {item.shop.note} <a href={item.shop.url} target="_blank" rel="noreferrer">See the listing</a></p>
+      )}
+      {shed && (
+        <>
+          <label className="check"><input type="checkbox" checked={!!st.open} onChange={(e) => openDoors(e.target.checked)} /> Doors open (shows in 3D)</label>
+          <p className="small muted">{item?.inside ? `Inside: ${item.inside}. ` : "Inside is drawn with typical 3.5″ walls. "}The floor lines are 1 foot apart.</p>
+        </>
       )}
       {mates > 1 && (
         <div className="btns">

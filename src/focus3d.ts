@@ -74,9 +74,12 @@ export function focusView(g: Garden, sel: Selection, year: number, current: [num
   const yc = yardCentre(g, c);
   let dx = (yc.x - c.x) * FT, dz = (yc.y - c.y) * FT;
   if (Math.hypot(dx, dz) < 5 || (sel.kind === "structure" && size > 30)) [dx, dz] = current;
+  // a shed with its doors open: stand in front of them, lower down, to see in
+  const shed = sel.kind === "structure" ? g.structures.find((s) => s.id === sel.id && s.open) : undefined;
+  if (shed) { const [p, , , q] = shed.outline; [dx, dz] = [q.x - p.x, q.y - p.y]; }
   const L = Math.hypot(dx, dz) || 1;
   const want = Math.atan2(dz / L, dx / L);
-  const W = g.lot.width * FT, D = g.lot.depth * FT, PITCH = (32 * Math.PI) / 180;
+  const W = g.lot.width * FT, D = g.lot.depth * FT, PITCH = ((shed ? 17 : 32) * Math.PI) / 180;
   /** Camera at this compass angle, pulled in to stay on the lot (and raised to keep its distance). */
   const at = (a: number) => {
     const ux = Math.cos(a), uz = Math.sin(a);

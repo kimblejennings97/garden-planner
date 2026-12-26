@@ -50,7 +50,7 @@ function geometryOf(p: Part): THREE.BufferGeometry {
 /** A piece of furniture, a shed or a door, built from its parts. */
 export function ItemMesh({ st, floor, selected, selColor, onClick, onDown }: { onDown?: (e: ThreeEvent<PointerEvent>) => void; st: Structure; floor: number; selected: boolean; selColor: string; onClick: (e: ThreeEvent<MouseEvent>) => void }) {
   const item = itemOf(st)!, f = itemFrame(st), color = st.color ?? item.color;
-  const parts = useMemo(() => item.build(f.w, f.d, st.heightIn, color).map((p) => ({ p, geo: geometryOf(p) })), [item, f.w, f.d, st.heightIn, color]);
+  const parts = useMemo(() => item.build(f.w, f.d, st.heightIn, color, st.open).map((p) => ({ p, geo: geometryOf(p) })), [item, f.w, f.d, st.heightIn, color, st.open]);
   useEffect(() => () => parts.forEach((x) => x.geo.dispose()), [parts]);
   const r = Math.hypot(f.w, f.d) / 2 + 3;
   return (

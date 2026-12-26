@@ -19,7 +19,7 @@ export function AddItems({ onItem, onSet, onClose, hasSet }: { onItem: (id: stri
         </div>
         <h4>Sheds at Lowe's</h4>
         <div className="itemgrid">
-          {ITEMS.filter((i) => i.shop).map((i) => (
+          {ITEMS.filter((i) => i.shop).sort((a, b) => parseFloat(a.shop!.price.slice(1)) - parseFloat(b.shop!.price.slice(1))).map((i) => (
             <button key={i.id} onClick={() => onItem(i.id)}><b><i style={{ background: i.color }} />{i.name}</b><span>{fmtLen(i.w)} × {fmtLen(i.d)}, {fmtLen(i.h)} tall</span><span>{i.shop!.price} at {i.shop!.store}, {i.shop!.seen}</span></button>
           ))}
         </div>

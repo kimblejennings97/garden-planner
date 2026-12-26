@@ -139,7 +139,8 @@ interface ShedLook {
   door: (w: number, eave: number) => [number, number]; doorX?: number;
   /** How the doors open: a pair that swings (the default), one that swings, or a pair that slides behind the wall. */
   opens?: "single" | "slide";
-  trim: string; frontC?: string; doorC?: string; roofC: string; baseC: string;
+  /** Door frame, windows and corners; `post` when the corners are a different colour. */
+  trim: string; post?: string; frontC?: string; doorC?: string; roofC: string; baseC: string;
   /** Roof overhang at the sides, then front and back. */
   over: [number, number];
   /** Windows: small ones at the top of the doors, or one on the left-hand wall. */
@@ -196,7 +197,7 @@ const shed = (o: ShedLook) => (w: number, d: number, h: number, c: string, open 
   }
   for (const i of [-1, 1]) for (const j of [-1, 1]) {
     const tall = !gabled ? (j > 0 ? top : low) : eaves[i < 0 ? 0 : 1];
-    out.push(box(i * (half - 0.9), (B + tall) / 2, j * (f - 0.9), 2.4, tall - B, 2.4, o.trim));
+    out.push(box(i * (half - 0.9), (B + tall) / 2, j * (f - 0.9), 2.4, tall - B, 2.4, o.post ?? o.trim));
   }
   // inside: pale linings, and a floor marked off in feet
   if (open) {
@@ -306,6 +307,30 @@ export const ITEMS: Item[] = [
     shop: { store: "Lowe's", price: "$273.98", seen: SEEN, note: "4.1 stars from 79 reviews. Sliding doors. Comes with a floor frame, not a floor.", url: lowes + "Outsunny-Outsunny-7-x-4-Metal-Outdoor-Shed-Organizer-and-Garden-Storage-with-4-Vents-for-Airflow-and-2-Easy-Sliding-Doors-White-Grey/5001960161" },
     inside: "6.7 × 3.8 ft by the listing, about the same as outside",
     build: shed({ roof: peak(10), wall: [0.5, 0.5], door: () => [37.8, 59.8], opens: "slide", trim: "#e6e6e2", roofC: "#8d979d", baseC: "#d9d9d5", over: [1.9, 2.6], vents: { c: "#e6e6e2", x: [-5, 5], up: 4 } }) },
+  { id: "shed_aoxun_8x6", name: "AOXUN 8×6 steel", group: "Sheds", w: 85.1, d: 68.2, h: 76.3, color: "#a98f78",
+    shop: { store: "Lowe's", price: "$279.99", seen: SEEN, note: "No reviews yet. The listing doesn't mention a floor.", url: lowes + "AOXUN-8x6-FT-Outdoor-Metal-Garden-Shed-Heavy-Duty-Tool-Storage-Unit-with-Lockable-Doors-Ventilation-Brown/5024476328" },
+    inside: "about the same as outside, by the listing",
+    build: shed({ roof: peak(11), wall: [0.6, 0.6], door: () => [44.9, 60.6], trim: "#333436", post: "#927a65", roofC: "#3d3e41", baseC: "#d5d3ce", over: [4.5, 2.4], vents: { c: "#333436", x: [-7, 7], up: 5 } }) },
+  { id: "shed_nuu_10x8", name: "Nuu Garden 10×8 steel", group: "Sheds", w: 113.7, d: 92.5, h: 76.3, color: "#55575b",
+    shop: { store: "Lowe's", price: "$329.98", was: "$424.99", seen: SEEN, note: "3.2 stars from 32 reviews. Sliding doors. No floor.", url: lowes + "Nuu-Garden-7-31-ft-x-9-18-ft-Galvanized-Sheet-Tool-Room-Galvanized-steel-Storage-Shed/6932817" },
+    inside: "110.2″ wide and 87.7″ deep, by the listing",
+    build: shed({ roof: peak(11), wall: [1.7, 2.4], door: () => [40.9, 62.2], opens: "slide", trim: "#eceded", post: "#45474a", roofC: "#3f4144", baseC: "#6a6c6e", over: [3, 2.9], vents: { c: "#3f4144", x: [-8, 8], up: 5 } }) },
+  { id: "shed_veikous_10x6", name: "Veikous 10×6 steel lean-to", group: "Sheds", w: 120.1, d: 75.2, h: 80.2, color: "#4d5055",
+    shop: { store: "Lowe's", price: "$351.61", seen: SEEN, note: "4.0 stars from 341 reviews. The listing doesn't mention a floor.", url: lowes + "VEIKOUS-6-ft-x-9-ft-Galvanized-Steel-Storage-Shed-White/5014120191" },
+    inside: "9.5 ft wide and 5.8 ft deep, by the listing",
+    build: shed({ roof: { drop: () => 8.7 }, wall: [3, 2.8], door: () => [45.3, 68.5], doorC: "#3a3c40", trim: "#3f4145", roofC: "#3c3e42", baseC: "#b9babb", over: [0.9, 0.9] }) },
+  { id: "shed_veikous_8x7", name: "Veikous 8×7 steel lean-to", group: "Sheds", w: 88.8, d: 97.8, h: 80.1, color: "#4d5055",
+    shop: { store: "Lowe's", price: "$389.34", seen: SEEN, note: "4.0 stars from 341 reviews. The listing doesn't mention a floor.", url: lowes + "VEIKOUS-8-ft-x-7-ft-Metal-Storage-Shed-Galvanized-steel-Storage-Shed/5016126895" },
+    inside: "84″ wide and 94″ deep, by the listing",
+    build: shed({ roof: { drop: () => 8.6 }, wall: [2.4, 1.9], door: () => [46, 68.9], doorC: "#2f3134", trim: "#3f4145", roofC: "#3c3e42", baseC: "#b9babb", over: [0.8, 0.6] }) },
+  { id: "shed_arrow_10x8", name: "Arrow High Point 10×8 steel", group: "Sheds", w: 121.2, d: 92.4, h: 81.4, color: "#dfe1e4",
+    shop: { store: "Lowe's", price: "$399.00", was: "$569.00", seen: SEEN, note: "3.3 stars from 1,583 reviews. Sliding doors. No floor; Arrow's floor kit is sold separately.", url: lowes + "Arrow-Common-10-ft-x-8-ft-Interior-Dimensions-9-85-ft-x-7-5-ft-Galvanized-Steel-Storage-Shed/1115349" },
+    inside: "9.85 ft wide, 7.5 ft deep and 6.7 ft tall at the peak, by the listing",
+    build: shed({ roof: peak(17), wall: [1.5, 1.2], door: () => [55.5, 60], opens: "slide", trim: "#4d3e38", post: "#d2d4d7", roofC: "#5e4e47", baseC: "#c4c6c8", over: [1, 1.4] }) },
+  { id: "shed_veikous_8x10", name: "Veikous 8×10 steel", group: "Sheds", w: 91, d: 119.5, h: 76.3, color: "#6d6a7c",
+    shop: { store: "Lowe's", price: "$412.67", seen: SEEN, note: "4.0 stars from 341 reviews. The listing doesn't mention a floor.", url: lowes + "VEIKOUS-6-ft-x-9-ft-Galvanized-Steel-Storage-Shed-Brown/5014120183" },
+    inside: "88″ wide and 117″ deep, by the listing's drawing",
+    build: shed({ roof: peak(9), wall: [1.5, 1.2], door: () => [45.4, 63.7], doorC: "#4b4857", trim: "#5d5a6b", roofC: "#565365", baseC: "#c9c9cb", over: [2.2, 1.1], vents: { c: "#565365", x: [-7, 7], up: 4 } }) },
   { id: "shed_lofka_6x4", name: "Lofka 6×4 resin", group: "Sheds", w: 67.1, d: 48.6, h: 82.7, color: "#a3a6a8",
     shop: { store: "Lowe's", price: "$419.99", was: "$799.99", seen: SEEN, note: "4.0 stars from 10 reviews. Floor included. Sold and shipped by another seller, HOMECORE LLC.", url: lowes + "Lofka-6x4-FT-Resin-Storage-Shed-Plastic-Shed-with-Lockable-Doors-for-Garden-Backyard/9149515" },
     inside: "nearly the outside size: the walls are about half an inch thick",

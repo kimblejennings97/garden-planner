@@ -52,6 +52,9 @@ const make = (item: Item, c: Pt, deg: number): Structure => ({
   id: uid("i"), kind: "other", item: item.id, label: item.name, heightIn: item.h, color: item.color, ...(item.base ? { baseIn: item.base } : {}), outline: itemRect(c, item.w, item.d, deg),
 });
 
+/** Which way a shed goes on the pad: doors to the house, or turned to the south if it's too wide to leave a way past the fence. */
+const shedDeg = (g: Garden, w: number, d: number) => { const pad = padOf(g), p = pad && bbox(pad.outline); return p && w > d && p.maxY - w < 24 ? 0 : 270; };
+
 /** Slide a shed onto the pad: centred if it fits, otherwise growing north and west, away from the beds and the ramp. */
 function ontoPad(g: Garden, st: Structure) {
   const pad = padOf(g);
@@ -66,7 +69,7 @@ export function addItem(g: Garden, itemId: string, fallback: Pt): string {
   const item = ITEM_BY_ID.get(itemId)!;
   const shed = item.group === "Sheds", patio = patioOf(g), home = shed ? padOf(g) : patio;
   const c = home ? mid(home.outline) : fallback;
-  const st = make(item, c, shed ? 270 : 90);
+  const st = make(item, c, shed ? shedDeg(g, item.w, item.d) : 90);
   if (shed) ontoPad(g, st);
   else if (patio && !item.flat) {
     const b = bbox(patio.outline), s = bbox(st.outline);
@@ -129,8 +132,11 @@ export function swapItem(g: Garden, id: string, itemId: string) {
   const pad = padOf(g), wasOnPad = !!pad && overlaps(st.outline, pad.outline);
   if (st.label === itemOf(st)?.name) st.label = item.name;
   st.item = item.id; st.heightIn = item.h; st.color = item.color; st.baseIn = item.base;
+  const f = itemFrame(st), usual = Math.abs(((f.deg - shedDeg(g, f.w, f.d) + 540) % 360) - 180) < 1;
   resizeItem(st, item.w, item.d);
-  if (item.group === "Sheds" && wasOnPad) ontoPad(g, st);
+  if (item.group !== "Sheds" || !wasOnPad) return;
+  if (usual) st.outline = itemRect(mid(st.outline), item.w, item.d, shedDeg(g, item.w, item.d)); // unless you've turned it yourself
+  ontoPad(g, st);
 }
 
 /** Chairs tuck under tables, and a table can sit in the open corner of a sectional. */

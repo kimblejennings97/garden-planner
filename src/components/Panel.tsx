@@ -420,7 +420,7 @@ function ItemDetails({ st, g, year, edit, swap, together, removeSet, openDoors }
       {!fixture && !product && (
         <Row label="Try instead">
           <select value={st.item} onChange={(e) => swap(e.target.value)} aria-label="Try instead">
-            {shed && <optgroup label="Sheds at Lowe's">{ITEMS.filter((i) => i.shop).map((i) => <option key={i.id} value={i.id}>{i.name}, {i.shop!.price}</option>)}</optgroup>}
+            {shed && <optgroup label="Sheds at Lowe's">{ITEMS.filter((i) => i.shop).sort((a, b) => parseFloat(a.shop!.price.slice(1)) - parseFloat(b.shop!.price.slice(1))).map((i) => <option key={i.id} value={i.id}>{i.name}, {i.shop!.price}</option>)}</optgroup>}
             {ITEM_GROUPS.filter((gr) => gr !== "Fixtures" && (gr === "Sheds") === shed).map((gr) => (
               <optgroup key={gr} label={gr === "Sheds" ? "Typical sizes" : gr}>{ITEMS.filter((i) => i.group === gr && !i.partOf && !i.shop).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup>
             ))}

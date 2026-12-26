@@ -69,6 +69,7 @@ export function shadows(g: Garden, s: SunPos, date: Date): Shade[] {
   const out: Shade[] = [];
   for (const st of g.structures) {
     if (st.heightIn < 12 || st.kind === "trellis_arch" || st.kind === "driveway" || st.kind === "porch") continue;
+    if (st.item && !st.item.startsWith("shed")) continue; // furniture
     out.push(...prism(st.outline, st.heightIn, s, true));
   }
   for (const f of g.lot.fences) {

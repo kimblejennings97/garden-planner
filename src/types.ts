@@ -78,6 +78,8 @@ export interface Structure {
   baseIn?: number;
   /** Paint colour in 3D, overriding the kind's default. */
   color?: string;
+  /** Furniture, a shed or a door: which piece in src/data/items.ts. Its outline starts with its back edge. */
+  item?: string;
   label?: string;
   estimated?: boolean;
 }

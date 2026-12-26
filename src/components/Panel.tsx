@@ -8,6 +8,8 @@ import {
 import { applyAuto, bbox, isSmooth, nodesToD, polylineLength, rectNodes, round1 } from "../geometry";
 import { SHAPES, flipNodes, shapeLike, sideDefaults, sidesOf, styleSide, type ShapeId, type SideStyle } from "../shapes";
 import { fmtLen, fmtSqFt } from "../format";
+import { fitNotes, itemFrame, itemOf, resizeItem, swapItem } from "../items";
+import { ITEMS, ITEM_GROUPS } from "../data/items";
 import { Check, LengthField, NumField, Row, Select, TextField } from "./Fields";
 import { sunClass, sunHoursAt, type AreaSun, type dayShadows } from "../sun";
 import type { Phase, PlantCalendar } from "../types";
@@ -72,7 +74,9 @@ function Details({ store, year, month, setMonth, sel, setSel, warnings, areaSun,
     if (w) body = <PathDetails w={w} edit={(fn) => edit((gg) => gg.paths.find((x) => x.id === w.id), fn)} />;
   } else if (sel.kind === "structure") {
     const st = find(g.structures);
-    if (st) body = <StructureDetails st={st} edit={(fn) => edit((gg) => gg.structures.find((x) => x.id === st.id), fn)} />;
+    if (st?.item) body = <ItemDetails st={st} g={g} year={year} edit={(fn) => edit((gg) => gg.structures.find((x) => x.id === st.id), fn)}
+      swap={(id) => { store.commit((gg) => swapItem(gg, st.id, id)); }} />;
+    else if (st) body = <StructureDetails st={st} edit={(fn) => edit((gg) => gg.structures.find((x) => x.id === st.id), fn)} />;
   } else if (sel.kind === "tree") {
     const t = find(g.trees);
     if (t) body = <TreeDetails t={t} edit={(fn) => edit((gg) => gg.trees.find((x) => x.id === t.id), fn)} />;
@@ -107,15 +111,18 @@ function Details({ store, year, month, setMonth, sel, setSel, warnings, areaSun,
   const canShape = sel.kind !== "plant" && sel.kind !== "placement" && sel.kind !== "tree";
   const pts = canShape ? selPoints(g, sel, year) : [];
   const b = pts.length ? bbox(pts) : null;
+  const isItem = sel.kind === "structure" && !!g.structures.find((x) => x.id === sel.id)?.item;
 
   return (
     <div className="details">
       {body}
       {canShape && b && (
         <section>
-          <h4>Size &amp; position</h4>
+          <h4>{isItem ? "Position" : "Size & position"}</h4>
+          {!isItem && <>
           <Row label="Width (E–W)"><LengthField value={b.w} min={1} onCommit={(w) => store.commit((gg) => resizeSel(gg, sel, year, w, b.h))} /></Row>
           <Row label="Depth (N–S)"><LengthField value={b.h} min={1} onCommit={(h) => store.commit((gg) => resizeSel(gg, sel, year, b.w, h))} /></Row>
+          </>}
           <Row label="West edge at"><LengthField value={b.minX} min={-9999} onCommit={(x) => store.commit((gg) => moveBy(gg, sel, year, x - b.minX, 0))} /></Row>
           <Row label="North edge at"><LengthField value={b.minY} min={-9999} onCommit={(y) => store.commit((gg) => moveBy(gg, sel, year, 0, y - b.minY))} /></Row>
           <div className="btns">
@@ -158,6 +165,7 @@ function NodeTools({ store, sel, setSel }: { store: GardenStore; sel: Selection;
     store.commit((gg) => { const cur = selNodes(gg, sel); if (cur) setSelNodes(gg, sel, fn(cur.nodes.map((n) => ({ ...n })))); });
   const minNodes = info.closed ? 3 : 2;
   const area = sel.kind === "area" ? store.garden.areas.find((a) => a.id === sel.id) : undefined;
+  if (sel.kind === "structure" && store.garden.structures.find((s) => s.id === sel.id)?.item) return null; // furniture too
   if (area?.kind === "pot") return null; // pots have their own shape and size fields
   return (
     <>
@@ -379,6 +387,32 @@ function PathDetails({ w, edit }: { w: Walkway; edit: (fn: (w: Walkway) => void)
 }
 
 const STRUCT_KINDS = ["house", "garage", "patio", "porch", "driveway", "ac_unit", "rain_barrel", "trellis_arch", "birdbath", "step", "spigot", "slab", "ramp", "other"] as const;
+/** A piece of furniture or a shed: try others in its place, set a real product's size, see whether it fits. */
+function ItemDetails({ st, g, year, edit, swap }: { st: Structure; g: Garden; year: number; edit: (fn: (s: Structure) => void) => void; swap: (id: string) => void }) {
+  const item = itemOf(st), f = itemFrame(st), fixture = item?.group === "Fixtures", shed = item?.group === "Sheds";
+  return (
+    <section>
+      <h3><i className="dot" style={{ background: st.color }} />{st.label ?? item?.name}</h3>
+      {fitNotes(g, st, year).map((n) => <p key={n.text} className={n.ok ? "ok" : "warn"}>{n.text}</p>)}
+      {!fixture && (
+        <Row label="Try instead">
+          <select value={st.item} onChange={(e) => swap(e.target.value)} aria-label="Try instead">
+            {ITEM_GROUPS.filter((gr) => gr !== "Fixtures" && (gr === "Sheds") === shed).map((gr) => (
+              <optgroup key={gr} label={gr}>{ITEMS.filter((i) => i.group === gr).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup>
+            ))}
+          </select>
+        </Row>
+      )}
+      <Row label="Name"><TextField value={st.label ?? ""} onCommit={(v) => edit((x) => { x.label = v || undefined; })} /></Row>
+      <Row label={shed ? "Width (door side)" : "Width"}><LengthField value={f.w} min={6} onCommit={(v) => edit((x) => resizeItem(x, Math.max(6, v), f.d))} /></Row>
+      <Row label="Depth (front to back)"><LengthField value={f.d} min={3} onCommit={(v) => edit((x) => resizeItem(x, f.w, Math.max(3, v)))} /></Row>
+      {!item?.flat && <Row label="Height"><LengthField value={st.heightIn} min={6} onCommit={(v) => edit((x) => { x.heightIn = Math.max(6, v); })} /></Row>}
+      <Row label="Colour"><input type="color" value={st.color ?? "#888888"} onChange={(e) => { const c = e.target.value; edit((x) => { x.color = c; }); }} /></Row>
+      {!fixture && <p className="hint">Looking at a real one? Type in its size from the listing.</p>}
+    </section>
+  );
+}
+
 function StructureDetails({ st, edit }: { st: Structure; edit: (fn: (s: Structure) => void) => void }) {
   return (
     <section>

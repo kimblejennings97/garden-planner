@@ -248,3 +248,12 @@ button.primary:disabled { opacity: 0.5; }
 .shapes button:hover { border-color: #43a047; background: #f3f8ee; }
 .shapes svg { width: 100%; display: block; }
 .shapes path { fill: #c9a37a; stroke: #6d4c33; stroke-width: 2; stroke-linejoin: round; }
+
+.modal.wide { width: min(760px, 94%); }
+.modal.wide h4 { margin: 12px 0 6px; }
+.itemgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.itemgrid button { text-align: left; padding: 7px 9px; background: #fff; border: 1px solid #d5dacb; border-radius: 6px; cursor: pointer; }
+.itemgrid button:hover { border-color: #43a047; background: #f3f8ee; }
+.itemgrid b, .itemgrid span { display: block; font-size: 12px; }
+.itemgrid span { color: #6b7a62; margin-top: 2px; }
+.itemgrid i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; }

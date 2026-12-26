@@ -5,6 +5,8 @@ import { AreaTable } from "./components/AreaTable";
 import { seedGarden, patchedOnLoad, useGarden } from "./store";
 import { migrate, PATCH_BASE } from "./migrations";
 import type { Garden, Selection } from "./types";
+import { AddItems } from "./components/AddItems";
+import { addItem, addItemSet } from "./items";
 import { selPoints, checks, copyPerennialsForward, deleteSel, duplicateSel, ensureSeason, selNodes, setSelNodes, uid, addPotAt } from "./model";
 import { bbox, rectNodes, round1, snapPt } from "./geometry";
 import { exportPng } from "./exportPng";
@@ -38,6 +40,7 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [mode3d, setMode3d] = useState(false);
   const [showCal, setShowCal] = useState(false);
+  const [showItems, setShowItems] = useState(false);
   // plants are shown in their phase for this month
   const [month, setMonth] = useState(() => new Date().getMonth() + 1);
   const stepMonth = (d: number) => setMonth((m) => ((m - 1 + d + 12) % 12) + 1);
@@ -284,6 +287,7 @@ export default function App() {
           <button onClick={addPath}>+ Stone path</button>
           <button onClick={addTree}>+ Tree</button>
           <button onClick={addWater}>+ Water line</button>
+          <button onClick={() => setShowItems(true)} title="Try porch furniture and sheds in the yard">+ Furniture &amp; sheds</button>
         </div>
         <div className="group">
           <button onClick={store.undo} title="Undo (Ctrl+Z)">↶</button>
@@ -343,6 +347,17 @@ export default function App() {
             </div>
           )}
           {showSync && <SyncDialog sync={sync} onClose={() => setShowSync(false)} />}
+          {showItems && <AddItems onClose={() => setShowItems(false)}
+            onItem={(item) => {
+              let id = "";
+              store.commit((gg) => { id = addItem(gg, item, viewCenter()); });
+              setShowItems(false); setSel({ kind: "structure", id }); setTab("details");
+            }}
+            onSet={(set) => {
+              let ids: string[] = [];
+              store.commit((gg) => { ids = addItemSet(gg, set, viewCenter()); });
+              setShowItems(false); setSel({ kind: "structure", id: ids[0] }); setTab("details");
+            }} />}
           {layoutDlg === "new" && <NewLayoutDialog store={store} onClose={() => setLayoutDlg("")} onDone={(n) => { setLayoutDlg(""); setSel(null); flash(`Created “${n}”. Your other layouts are unchanged.`); }} />}
           {layoutDlg === "manage" && <ManageLayoutsDialog store={store} onClose={() => setLayoutDlg("")} onNew={() => setLayoutDlg("new")} />}
           {seedOutdated && (

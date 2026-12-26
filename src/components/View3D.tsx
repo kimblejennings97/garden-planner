@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Line, OrbitControls, Sky } from "@react-three/drei";
+import { ItemMesh } from "./ItemMesh";
+import { floorAt, isShed, itemFrame, itemRect, onPatio } from "../items";
 import { tex, type TexName } from "../textures";
 import * as THREE from "three";
 import type { Area, Garden, Pt, Selection, Structure, Tree, Walkway } from "../types";
@@ -165,24 +167,39 @@ function blocksOf(outline: Pt[]): Pt[][] {
   });
 }
 
+/** A patio's corners that aren't against the house: where its posts stand (pulled in to sit on the slab). */
+function freeCorners(g: Garden, st: Structure): Pt[] {
+  const b = bbox(st.outline), i = 4;
+  const walls = g.structures.filter((s) => s.kind === "house" || s.kind === "garage").map((s) => bbox(s.outline));
+  return st.outline.filter((p) => !walls.some((w) => p.x >= w.minX - 2 && p.x <= w.maxX + 2 && p.y >= w.minY - 2 && p.y <= w.maxY + 2))
+    .map((p) => ({ x: Math.min(b.maxX - i, Math.max(b.minX + i, p.x)), y: Math.min(b.maxY - i, Math.max(b.minY + i, p.y)) }));
+}
+
+/** The slab a shed needs when it's bigger than the pad it stands on. */
+function newConcrete(g: Garden, st: Structure): Pt[] | null {
+  const pad = isShed(st) && g.structures.find((s) => s.kind === "slab" && pointInPolygon(mid0(st.outline), s.outline));
+  return pad && st.outline.some((p) => !pointInPolygon(p, pad.outline)) ? itemRect(mid0(st.outline), itemFrame(st).w + 6, itemFrame(st).d + 6, itemFrame(st).deg) : null;
+}
+const mid0 = (pts: Pt[]): Pt => { const b = bbox(pts); return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }; };
+
 /** `ground`: how far the ground under it is above the lower yard (inches). */
-function StructureMesh({ st, selected, onClick, ground }: { st: Structure; ground: number; selected: boolean; onClick: (e: ThreeEvent<MouseEvent>) => void }) {
+function StructureMesh({ st, selected, onClick, ground, posts, roof }: { st: Structure; ground: number; posts: Pt[]; roof: boolean; selected: boolean; onClick: (e: ThreeEvent<MouseEvent>) => void }) {
   const blocks = useMemo(() => (st.kind === "step" ? blocksOf(st.outline) : [st.outline]), [st]);
   const c = STRUCT[st.kind];
   if (st.kind === "trellis_arch") return <TrellisArches st={st} />;
   if (st.kind === "patio") {
     // floor slab, corner posts, roof slab
-    const roofT = 6;
+    const roofT = 6, trim = st.color ?? "#85796c";
     return (
       <group>
-        <Prism pts={st.outline} heightIn={4} top={{ map: "brick" }} side={{ map: "brick" }} selected={selected} onClick={onClick} />
-        {st.outline.map((p, i) => (
+        <Prism pts={st.outline} heightIn={4} top={{ map: "concrete", tint: "#d9cdbb" }} side={{ map: "concrete" }} selected={selected} onClick={onClick} />
+        {posts.map((p, i) => (
           <mesh key={i} position={[p.x * FT, (st.heightIn - roofT) * FT / 2, p.y * FT]} castShadow>
-            <boxGeometry args={[0.35, (st.heightIn - roofT) * FT, 0.35]} />
-            <meshStandardMaterial color="#efe9de" />
+            <boxGeometry args={[0.62, (st.heightIn - roofT) * FT, 0.62]} />
+            <meshStandardMaterial color={trim} />
           </mesh>
         ))}
-        <Prism pts={st.outline} baseIn={st.heightIn - roofT} heightIn={roofT} top={c.top} side="#efe9de" selected={selected} onClick={onClick} />
+        {roof && <Prism pts={st.outline} baseIn={st.heightIn - roofT} heightIn={roofT} top={c.top} side={trim} selected={selected} onClick={onClick} />}
       </group>
     );
   }
@@ -601,7 +618,9 @@ function FocusRig({ g, year, sel, focus }: { g: Garden; year: number; sel: Selec
   return null;
 }
 
-function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, focus }: Omit<Props, "zoomTick"> & { labels: boolean; focus: number }) {
+function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, focus, porchRoof }: Omit<Props, "zoomTick"> & { labels: boolean; focus: number; porchRoof: boolean }) {
+  // furniture picked under the porch roof: lift the roof and posts off to see it
+  const underRoof = sel?.kind === "structure" && g.structures.some((s) => s.id === sel.id && s.item && onPatio(g, s));
   const W = g.lot.width * FT, H = g.lot.depth * FT;
   const plants = plantMap(g);
   const placements = season(g, year)?.placements ?? [];
@@ -666,9 +685,18 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
       {(g.lot.grades ?? []).map((gr) => (
         <Prism key={gr.id} pts={gr.outline} heightIn={gr.heightIn} top={{ map: "grass" }} side={{ map: "dirt" }} cast={false} />
       ))}
-      {g.structures.map((st) => (
+      {g.structures.filter((st) => st.item).map((st) => {
+        const c = mid(st.outline), floor = floorAt(g, c), pad = newConcrete(g, st);
+        return (
+          <group key={st.id}>
+            {pad && <Prism pts={pad} heightIn={floor - 0.3} top={{ map: "concrete", tint: "#f4f2ee" }} side={{ map: "concrete" }} />}
+            <ItemMesh st={st} floor={floor} selected={isSel("structure", st.id)} selColor={SEL} onClick={pick({ kind: "structure", id: st.id })} />
+          </group>
+        );
+      })}
+      {g.structures.filter((st) => !st.item).map((st) => (
         <group key={st.id} position={[0, gnd(mid(st.outline)), 0]}>
-          <StructureMesh st={st} ground={groundAt(g, mid(st.outline))} selected={isSel("structure", st.id)} onClick={pick({ kind: "structure", id: st.id })} />
+          <StructureMesh st={st} roof={porchRoof && !underRoof} posts={st.kind === "patio" && !underRoof ? freeCorners(g, st) : []} ground={groundAt(g, mid(st.outline))} selected={isSel("structure", st.id)} onClick={pick({ kind: "structure", id: st.id })} />
         </group>
       ))}
       <WindClock />
@@ -730,6 +758,7 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
 export default function View3D(props: Props) {
   const { g, canvasRef, setSel } = props;
   const [labels, setLabels] = useState(true);
+  const [porchRoof, setPorchRoof] = useState(true);
   const [focus, setFocus] = useState(0);
   // the app asks to fly to a new selection
   useEffect(() => { if (props.zoomTick) setFocus((n) => n + 1); }, [props.zoomTick]);
@@ -741,10 +770,11 @@ export default function View3D(props: Props) {
         onCreated={({ gl }) => { canvasRef.current = gl.domElement; }}
         onPointerDown={(e) => { press.x = e.clientX; press.y = e.clientY; }}
         onPointerMissed={(e) => { if (!dragged(e)) setSel(null); }}>
-        <Scene {...props} labels={labels} focus={focus} />
+        <Scene {...props} labels={labels} focus={focus} porchRoof={porchRoof} />
       </Canvas>
       <div className="view3d-hud">
         <label className="check"><input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} /> Labels</label>
+        {g.structures.some((s) => s.kind === "patio") && <label className="check" title="Take the porch roof off to see the furniture"><input type="checkbox" checked={porchRoof} onChange={(e) => setPorchRoof(e.target.checked)} /> Porch roof</label>}
         <button disabled={!props.sel} onClick={() => setFocus((n) => n + 1)} title="Fly the camera to the selected bed, plant or tree">🔍 Zoom to selected</button>
         <span className="muted small">Drag to move around · right-drag (or Shift-drag) to turn · scroll to zoom · arrows / WASD to slide · click to select</span>
       </div>

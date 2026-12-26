@@ -3,6 +3,7 @@
 import type { Garden, Pt, Selection } from "./types";
 import { groundAt, plantMap, season, selPoints } from "./model";
 import { bbox } from "./geometry";
+import { onPatio } from "./items";
 
 const FT = 1 / 12;
 type V = [number, number, number];
@@ -22,6 +23,7 @@ function yardCentre(g: Garden, p: Pt): Pt {
 function blocked(g: Garden, cam: V, t: V, sel: Selection): boolean {
   const walls = g.structures.filter((s) => (s.kind === "house" || s.kind === "garage") && s.id !== sel.id);
   const b = walls.length ? bbox(walls.flatMap((s) => s.outline)) : null;
+  const openRoof = sel.kind === "structure" && g.structures.some((s) => s.id === sel.id && s.item && onPatio(g, s)); // drawn without its roof then
   const eave = Math.max(0, ...walls.map((s) => s.heightIn)) * FT;
   for (let i = 0; i <= 60; i++) {
     const k = i / 60;
@@ -33,7 +35,7 @@ function blocked(g: Garden, cam: V, t: V, sel: Selection): boolean {
       if (inside > -EAVE && y >= eave - 0.5 && y < eave + (inside + EAVE) * ROOF_PITCH + 0.5) return true;
     }
     for (const s of g.structures) {
-      if (s.kind !== "patio" || s.id === sel.id) continue;
+      if (s.kind !== "patio" || s.id === sel.id || openRoof) continue;
       const o = bbox(s.outline), h = s.heightIn * FT;
       if (x > o.minX * FT && x < o.maxX * FT && z > o.minY * FT && z < o.maxY * FT && Math.abs(y - h) < 1) return true;
     }
@@ -63,7 +65,9 @@ export function focusView(g: Garden, sel: Selection, year: number, current: [num
     if (pt) { tall = pt.heightIn * FT; wide = pt.spreadIn * FT; }
   } else if (sel.kind === "structure") tall = (g.structures.find((x) => x.id === sel.id)?.heightIn ?? 0) * FT;
   const target: V = [c.x * FT, groundAt(g, c) * FT + Math.max(1, tall * 0.4), c.y * FT];
-  const size = Math.max(b.w * FT, b.h * FT, tall, wide, 4);
+  // porch furniture: stand back far enough to see the pieces around it
+  const porchItem = sel.kind === "structure" && g.structures.some((s) => s.id === sel.id && s.item && onPatio(g, s));
+  const size = Math.max(b.w * FT, b.h * FT, tall, wide, porchItem ? 9 : 4);
   const distance = Math.min(120, size * 1.25 + 5 + tall * 0.25);
 
   // stand toward the middle of the yard

@@ -11,6 +11,7 @@ import {
 } from "../model";
 import { fmtLen } from "../format";
 import { sidePoints, sidesOf } from "../shapes";
+import { isShed, itemFrame, itemOf } from "../items";
 import { heatColor, towardSun, type AreaSun, type Shade, type SunPos } from "../sun";
 import { PHASE_SCALE, isGhost, phaseColor, phaseOf } from "../calendar";
 
@@ -318,7 +319,8 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
   for (let x = 0; x <= W; x += 120) major.push(`M${x},0V${H}`);
   for (let y = 0; y <= H; y += 120) major.push(`M0,${y}H${W}`);
 
-  const structures = g.structures.filter((x) => x.kind !== "trellis_arch");
+  const structures = g.structures.filter((x) => x.kind !== "trellis_arch" && !x.item);
+  const items = g.structures.filter((x) => x.item);
   const trellises = g.structures.filter((x) => x.kind === "trellis_arch");
   const polyD = (pts: Pt[]) => "M" + pts.map((p) => `${p.x},${p.y}`).join("L") + "Z";
 
@@ -338,6 +340,19 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
           return <path d={`M${from.x},${from.y}L${tip.x},${tip.y}M${b.x + n.x},${b.y + n.y}L${tip.x},${tip.y}L${b.x - n.x},${b.y - n.y}`} fill="none" stroke="#6b6558" strokeWidth={1.4 * px} style={{ pointerEvents: "none" }} />;
         })()}
         {st.label && (big || s > 0.9) && label(st.kind === "trellis_arch" ? { x: c.x, y: st.outline[0].y - 8 * px } : c, st.label, big ? 13 : 10, "#5d5346")}
+      </g>
+    );
+  };
+
+  const renderItem = (st: Structure) => {
+    const { c } = itemFrame(st), item = itemOf(st), selected = isSel("structure", st.id), [, , r, l] = st.outline;
+    const door = item?.id === "sliding_door", k = isShed(st) ? 0.25 : 0; // the front: a bold line, just the doors on a shed
+    const f1 = lerp(l, r, k), f2 = lerp(l, r, 1 - k), wide = dist(l, r) * s;
+    return (
+      <g key={st.id} onPointerDown={(e) => startMove(e, { kind: "structure", id: st.id })} style={{ cursor: "move" }}>
+        <path d={polyD(st.outline)} fill={st.color ?? "#bdbdbd"} fillOpacity={item?.flat ? 0.45 : 0.85} stroke={selected ? SEL : "#4a4238"} strokeWidth={(selected ? 2.5 : 1) * px} strokeLinejoin="round" />
+        {!item?.flat && !door && <line x1={f1.x} y1={f1.y} x2={f2.x} y2={f2.y} stroke={selected ? SEL : "#4a4238"} strokeWidth={3 * px} />}
+        {st.label && !door && wide > 34 && label(c, st.label, 10, "#3a332b")}
       </g>
     );
   };
@@ -401,7 +416,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
 
   const selInfo = sel ? selNodes(g, sel) : null;
   const selSide = selInfo && sel?.kind === "area" && sel.side != null ? sidesOf(selInfo.nodes).find((x) => x.from === sel.side) : undefined;
-  const isPot = sel?.kind === "area" && g.areas.find((a) => a.id === sel.id)?.kind === "pot"; // pots are shaped by their own fields
+  const isPot = sel?.kind === "area" && g.areas.find((a) => a.id === sel.id)?.kind === "pot" || (sel?.kind === "structure" && !!g.structures.find((x) => x.id === sel.id)?.item); // pots and furniture are shaped by their own fields
 
   return (
     <svg
@@ -447,6 +462,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
         {g.paths.filter((w) => isActive(w, year)).map(renderWalk)}
         {g.areas.filter((a) => isActive(a, year)).map(renderArea)}
         {trellises.map(renderStructure)}
+        {items.map(renderItem)}
 
         {/* plants */}
         {placements.map((p) => {
@@ -505,6 +521,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
             ))}
             {/* roofs are in the sun: redraw tall structures above the shading */}
             {sunPos.up && structures.filter((st) => st.heightIn >= 60).map(renderStructure)}
+            {sunPos.up && items.map(renderItem)}
           </g>
         )}
 

@@ -65,7 +65,9 @@ export interface Fence {
 
 export type StructureKind =
   | "house" | "garage" | "patio" | "porch" | "driveway" | "ac_unit"
-  | "rain_barrel" | "trellis_arch" | "birdbath" | "step" | "spigot" | "slab" | "other";
+  | "rain_barrel" | "trellis_arch" | "birdbath" | "step" | "spigot" | "slab"
+  /** Slopes from heightIn along the outline's first edge down to the ground at the far side. */
+  | "ramp" | "other";
 
 export interface Structure {
   id: string;

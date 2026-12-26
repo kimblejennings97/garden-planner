@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "seedRevision": 15,
+  "seedRevision": 16,
   "name": "Springdale yard",
   "site": {
     "place": "Springdale, AR",
@@ -375,23 +375,23 @@
     {
       "id": "lip",
       "kind": "step",
-      "label": "Concrete lip (step up)",
-      "heightIn": 6,
+      "label": "Concrete block lip (step up)",
+      "heightIn": 10,
       "outline": [
         {
-          "x": 190,
-          "y": 0
+          "x": 188,
+          "y": 112
         },
         {
           "x": 196,
-          "y": 0
+          "y": 112
         },
         {
           "x": 196,
           "y": 744
         },
         {
-          "x": 190,
+          "x": 188,
           "y": 744
         }
       ],
@@ -405,20 +405,90 @@
       "estimated": true,
       "outline": [
         {
-          "x": 112,
-          "y": 40
+          "x": 120,
+          "y": 48
         },
         {
-          "x": 184,
-          "y": 40
+          "x": 196,
+          "y": 48
         },
         {
-          "x": 184,
-          "y": 136
+          "x": 196,
+          "y": 104
         },
         {
-          "x": 112,
-          "y": 136
+          "x": 120,
+          "y": 104
+        }
+      ]
+    },
+    {
+      "id": "pad_edge",
+      "kind": "step",
+      "label": "Block edge",
+      "heightIn": 4,
+      "estimated": true,
+      "outline": [
+        {
+          "x": 76,
+          "y": 104
+        },
+        {
+          "x": 196,
+          "y": 104
+        },
+        {
+          "x": 196,
+          "y": 112
+        },
+        {
+          "x": 76,
+          "y": 112
+        }
+      ]
+    },
+    {
+      "id": "pad_ramp",
+      "kind": "ramp",
+      "label": "Ramp",
+      "heightIn": 10,
+      "estimated": true,
+      "outline": [
+        {
+          "x": 196,
+          "y": 82
+        },
+        {
+          "x": 196,
+          "y": 50
+        },
+        {
+          "x": 208,
+          "y": 50
+        },
+        {
+          "x": 215,
+          "y": 53
+        },
+        {
+          "x": 219,
+          "y": 59
+        },
+        {
+          "x": 220,
+          "y": 66
+        },
+        {
+          "x": 219,
+          "y": 73
+        },
+        {
+          "x": 215,
+          "y": 79
+        },
+        {
+          "x": 208,
+          "y": 82
         }
       ]
     },

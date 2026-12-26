@@ -125,10 +125,49 @@ const STRUCT: Record<Structure["kind"], { top: Surf; side: Surf }> = {
   step: { top: { map: "concrete" }, side: { map: "concrete", tint: "#e6e2da" } },
   spigot: { top: "#0277bd", side: "#0277bd" },
   slab: { top: { map: "concrete", tint: "#e8e4dc" }, side: { map: "concrete" } },
+  ramp: { top: { map: "concrete", tint: "#d8d3c8" }, side: { map: "concrete", tint: "#d8d3c8" } },
   other: { top: "#bdbdbd", side: "#9e9e9e" },
 };
 
-function StructureMesh({ st, selected, onClick }: { st: Structure; selected: boolean; onClick: (e: ThreeEvent<MouseEvent>) => void }) {
+/** A concrete wedge: full height along the outline's first edge, down to the ground at the far side. */
+function Ramp({ st, selected, onClick }: { st: Structure; selected: boolean; onClick: (e: ThreeEvent<MouseEvent>) => void }) {
+  const geo = useMemo(() => {
+    const [a, b] = st.outline, l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const away = (x: number, y: number) => Math.abs(((b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x)) / l);
+    const run = Math.max(...st.outline.map((p) => away(p.x, p.y))) || 1;
+    const gm = new THREE.ExtrudeGeometry(toShape(st.outline), { depth: 1, bevelEnabled: false });
+    const pos = gm.attributes.position;
+    // the shape is drawn with y flipped (see toShape), in feet
+    for (let i = 0; i < pos.count; i++) if (pos.getZ(i) > 0.5) pos.setZ(i, Math.max(0.05, st.heightIn * FT * (1 - away(pos.getX(i) / FT, -pos.getY(i) / FT) / run)));
+    gm.computeVertexNormals();
+    return gm;
+  }, [st]);
+  useEffect(() => () => geo.dispose(), [geo]);
+  return (
+    <mesh geometry={geo} rotation={[-Math.PI / 2, 0, 0]} castShadow receiveShadow onClick={onClick}>
+      <meshStandardMaterial {...surf(STRUCT.ramp.top)} emissive={selected ? SEL : "#000000"} emissiveIntensity={selected ? 0.35 : 0} roughness={0.95} />
+    </mesh>
+  );
+}
+
+/** Cut a long thin edging strip into ~4 ft concrete blocks with narrow joints. */
+function blocksOf(outline: Pt[]): Pt[][] {
+  if (outline.length !== 4) return [outline];
+  const [a, b, c, d] = outline, side = Math.hypot(b.x - a.x, b.y - a.y), other = Math.hypot(c.x - b.x, c.y - b.y);
+  // p→q and s→r are the two long sides
+  const [p, q, r, s] = side >= other ? [a, b, c, d] : [b, c, d, a];
+  const long = Math.max(side, other), n = Math.round(long / 48);
+  if (n < 2 || Math.min(side, other) > 16) return [outline];
+  const at = (u: Pt, v: Pt, t: number) => ({ x: u.x + (v.x - u.x) * t, y: u.y + (v.y - u.y) * t }), gap = 0.35 / long;
+  return Array.from({ length: n }, (_, i) => {
+    const t0 = i / n + (i ? gap : 0), t1 = (i + 1) / n - (i < n - 1 ? gap : 0);
+    return [at(p, q, t0), at(p, q, t1), at(s, r, t1), at(s, r, t0)];
+  });
+}
+
+/** `ground`: how far the ground under it is above the lower yard (inches). */
+function StructureMesh({ st, selected, onClick, ground }: { st: Structure; ground: number; selected: boolean; onClick: (e: ThreeEvent<MouseEvent>) => void }) {
+  const blocks = useMemo(() => (st.kind === "step" ? blocksOf(st.outline) : [st.outline]), [st]);
   const c = STRUCT[st.kind];
   if (st.kind === "trellis_arch") return <TrellisArches st={st} />;
   if (st.kind === "patio") {
@@ -147,9 +186,12 @@ function StructureMesh({ st, selected, onClick }: { st: Structure; selected: boo
       </group>
     );
   }
+  if (st.kind === "ramp") return <Ramp st={st} selected={selected} onClick={onClick} />;
   const h = st.kind === "driveway" ? 2 : st.kind === "porch" ? Math.max(2, st.heightIn) : st.heightIn;
   const top = st.color ?? c.top, side = st.color ?? c.side;
-  return <Prism pts={st.outline} baseIn={st.baseIn ?? 0} heightIn={h} top={top} side={side} selected={selected} onClick={onClick} cast={h > 6} />;
+  // concrete at the edge of the raised yard goes all the way down to the lower ground
+  const down = st.kind === "slab" || st.kind === "step" ? ground : 0;
+  return <>{blocks.map((pts, i) => <Prism key={i} pts={pts} baseIn={(st.baseIn ?? 0) - down} heightIn={h + down} top={top} side={side} selected={selected} onClick={onClick} cast={h > 6} />)}</>;
 }
 
 /** One hip roof over the house and garage together, with overhanging eaves. */
@@ -626,7 +668,7 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
       ))}
       {g.structures.map((st) => (
         <group key={st.id} position={[0, gnd(mid(st.outline)), 0]}>
-          <StructureMesh st={st} selected={isSel("structure", st.id)} onClick={pick({ kind: "structure", id: st.id })} />
+          <StructureMesh st={st} ground={groundAt(g, mid(st.outline))} selected={isSel("structure", st.id)} onClick={pick({ kind: "structure", id: st.id })} />
         </group>
       ))}
       <WindClock />

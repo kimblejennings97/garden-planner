@@ -378,14 +378,14 @@ function PathDetails({ w, edit }: { w: Walkway; edit: (fn: (w: Walkway) => void)
   );
 }
 
-const STRUCT_KINDS = ["house", "garage", "patio", "porch", "driveway", "ac_unit", "rain_barrel", "trellis_arch", "birdbath", "step", "spigot", "slab", "other"] as const;
+const STRUCT_KINDS = ["house", "garage", "patio", "porch", "driveway", "ac_unit", "rain_barrel", "trellis_arch", "birdbath", "step", "spigot", "slab", "ramp", "other"] as const;
 function StructureDetails({ st, edit }: { st: Structure; edit: (fn: (s: Structure) => void) => void }) {
   return (
     <section>
       <h3>{st.label || st.kind}{st.estimated && <span className="tag">estimated</span>}</h3>
       <Row label="Label"><TextField value={st.label ?? ""} onCommit={(v) => edit((x) => { x.label = v || undefined; })} /></Row>
       <Row label="Kind"><Select value={st.kind} options={STRUCT_KINDS} onChange={(v) => edit((x) => { x.kind = v; })} /></Row>
-      <Row label="Height"><LengthField value={st.heightIn} onCommit={(v) => edit((x) => { x.heightIn = v; })} /></Row>
+      <Row label={st.kind === "ramp" ? "Height (top end)" : "Height"}><LengthField value={st.heightIn} onCommit={(v) => edit((x) => { x.heightIn = v; })} /></Row>
       <Check label="Size/position is an estimate" value={!!st.estimated} onChange={(v) => edit((x) => { x.estimated = v || undefined; })} />
     </section>
   );

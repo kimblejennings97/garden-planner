@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as RPE, type RefObject }
 import type { Area, Garden, PathNode, Pt, Selection, Structure, Walkway, WaterLine } from "../types";
 import type { GardenStore } from "../store";
 import {
-  add, bez, centroid, dist, insertCurvePoint, insertNode, isSmooth, len, mul, nearestOnPath, nodesToD, norm, round1,
+  add, bez, centroid, dist, insertCurvePoint, insertNode, isSmooth, len, lerp, mul, nearestOnPath, nodesToD, norm, round1,
   segments, snapPt, sub,
 } from "../geometry";
 import {
@@ -49,7 +49,7 @@ const EDGE_STROKE: Record<string, string> = {
 };
 const STRUCT_FILL: Record<Structure["kind"], string> = {
   house: "#efe5d2", garage: "#e4d9c4", driveway: "#d6d4cf", patio: "#d3c6b3", porch: "#c4876a", ac_unit: "#b0bec5",
-  rain_barrel: "#4f7392", trellis_arch: "none", birdbath: "#b3d4ea", step: "#c9c6bd", spigot: "#0277bd", slab: "#cfccc3", other: "#bdbdbd",
+  rain_barrel: "#4f7392", trellis_arch: "none", birdbath: "#b3d4ea", step: "#c9c6bd", spigot: "#0277bd", slab: "#cfccc3", ramp: "#bfbbb0", other: "#bdbdbd",
 };
 const WALK_FILL: Record<Walkway["kind"], string> = {
   concrete: "#dcd9d2", mat: "#4e4e4e", pavers: "#c49a7a", mulch: "#8d6e63", stepping_stones: "rgba(255,255,255,0.18)",
@@ -332,6 +332,11 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
           strokeWidth={(selected ? 2.5 : st.kind === "trellis_arch" ? 2 : 1.2) * px}
           strokeDasharray={st.kind === "trellis_arch" || st.estimated ? `${6 * px} ${4 * px}` : undefined}
           style={st.kind === "trellis_arch" ? { pointerEvents: "stroke" } : undefined} />
+        {st.kind === "ramp" && (() => { // arrow pointing downhill
+          const a = lerp(st.outline[0], st.outline[1], 0.5), d = mul(norm(sub(c, a)), dist(a, c)), n = { x: -d.y * 0.3, y: d.x * 0.3 };
+          const from = add(a, mul(d, 0.35)), tip = add(a, mul(d, 1.6)), b = add(a, mul(d, 1.2));
+          return <path d={`M${from.x},${from.y}L${tip.x},${tip.y}M${b.x + n.x},${b.y + n.y}L${tip.x},${tip.y}L${b.x - n.x},${b.y - n.y}`} fill="none" stroke="#6b6558" strokeWidth={1.4 * px} style={{ pointerEvents: "none" }} />;
+        })()}
         {st.label && (big || s > 0.9) && label(st.kind === "trellis_arch" ? { x: c.x, y: st.outline[0].y - 8 * px } : c, st.label, big ? 13 : 10, "#5d5346")}
       </g>
     );

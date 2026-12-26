@@ -54,6 +54,30 @@ export const PATCHES: Patch[] = [
       if (c && c.heightIn === 144) c.heightIn = 96; // leave it if you've set your own height
     },
   },
+  {
+    rev: 16,
+    note: "Shed pad moved 4 ft off the north fence, with its ramp and block edging (from your photos)",
+    apply(g) {
+      const box = (x0: number, y0: number, x1: number, y1: number) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+      const pad = g.structures.find((s) => s.id === "shed_pad");
+      if (!pad) return; // you removed it
+      pad.outline = box(120, 48, 196, 104);
+      pad.heightIn = 4;
+      const lip = g.structures.find((s) => s.id === "lip");
+      if (lip && lip.outline[0].y === 0 && lip.heightIn === 6) { // runs south from the pad's corner, and stands a little proud of the upper yard
+        lip.outline = box(188, 112, 196, 744);
+        lip.heightIn = 10;
+        lip.label = "Concrete block lip (step up)";
+      }
+      const add: Garden["structures"] = [
+        { id: "pad_edge", kind: "step", label: "Block edge", heightIn: 4, estimated: true, outline: box(76, 104, 196, 112) },
+        // first edge = the high end, against the pad; rounded at the bottom
+        { id: "pad_ramp", kind: "ramp", label: "Ramp", heightIn: 10, estimated: true, outline: [[196, 82], [196, 50], [208, 50], [215, 53], [219, 59], [220, 66], [219, 73], [215, 79], [208, 82]].map(([x, y]) => ({ x, y })) },
+      ];
+      const i = g.structures.indexOf(pad);
+      g.structures.splice(i + 1, 0, ...add.filter((s) => !g.structures.some((o) => o.id === s.id)));
+    },
+  },
 ];
 
 const centerOf = (a: Area) => {

@@ -1,7 +1,7 @@
 // Placing furniture and sheds, and checking how they fit.
 import type { Garden, Pt, Structure } from "./types";
 import { bbox, pointInPolygon, rotatePt, round1 } from "./geometry";
-import { areaPolygon, groundAt, isActive, uid } from "./model";
+import { areaPolygon, groundAt, groupOf, isActive, uid } from "./model";
 import { fmtLen } from "./format";
 import { ITEM_BY_ID, ITEM_SETS, type Item } from "./data/items";
 
@@ -85,12 +85,42 @@ export function addItem(g: Garden, itemId: string, fallback: Pt): string {
   if (at >= 0) g.structures.splice(at, 0, st); else g.structures.push(st);
   return st.id;
 }
-/** Add a whole arrangement to the porch. Returns the ids. */
-export function addItemSet(g: Garden, setId: string, fallback: Pt): string[] {
+/** Furniture can be dragged straight away; sheds and doors have to be picked first. */
+export const isLoose = (st: Structure | undefined) => { const i = st && itemOf(st); return !!i && i.group !== "Sheds" && i.group !== "Fixtures"; };
+
+/** Nudge a move so edges line up: against the pieces next to it, or the edge of the porch. */
+export function snapMove(g: Garden, id: string, d: Pt): Pt {
+  const mine = groupOf(g, id), ids = new Set(mine.map((s) => s.id)), NEAR = 3.5;
+  if (!mine.length) return d;
+  const b = bbox(mine.flatMap((s) => s.outline)), out = { ...d };
+  const next = g.structures.filter((s) => s.item && !ids.has(s.id) && !itemOf(s)?.flat && s.item !== "sliding_door").map((s) => bbox(s.outline));
+  const patio = patioOf(g), pb = patio && bbox(patio.outline);
+  const nudge = (lo: number, hi: number, edges: number[]) => {
+    let best = NEAR;
+    for (const e of edges) for (const m of [lo, hi]) if (Math.abs(e - m) < Math.abs(best)) best = e - m;
+    return best === NEAR ? 0 : best;
+  };
+  // only pieces beside this one count
+  const beside = (a0: number, a1: number, b0: number, b1: number) => a0 < b1 + 6 && b0 < a1 + 6;
+  const onIt = !!pb && beside(b.minX + d.x, b.maxX + d.x, pb.minX, pb.maxX) && beside(b.minY + d.y, b.maxY + d.y, pb.minY, pb.maxY);
+  const close = next.filter((n) => beside(b.minX + d.x, b.maxX + d.x, n.minX, n.maxX) && beside(b.minY + d.y, b.maxY + d.y, n.minY, n.maxY));
+  out.x += nudge(b.minX + d.x, b.maxX + d.x, [...close.flatMap((n) => [n.minX, n.maxX]), ...(onIt ? [pb!.minX, pb!.maxX] : [])]);
+  out.y += nudge(b.minY + d.y, b.maxY + d.y, [...close.flatMap((n) => [n.minY, n.maxY]), ...(onIt ? [pb!.minY, pb!.maxY] : [])]);
+  return out;
+}
+
+/** Is there a set on the porch that a new one would land on? */
+export const setsOnPorch = (g: Garden) => g.structures.some((s) => s.set && onPatio(g, s));
+
+/** Add a whole arrangement to the porch, taking the place of sets already there if asked. Returns the ids. */
+export function addItemSet(g: Garden, setId: string, fallback: Pt, replace = false): string[] {
+  if (replace) { const old = new Set(g.structures.filter((s) => s.set && onPatio(g, s)).map((s) => s.set)); g.structures = g.structures.filter((s) => !s.set || !old.has(s.set)); }
+  const group = uid("s");
   const set = ITEM_SETS.find((s) => s.id === setId)!, patio = patioOf(g), b = patio ? bbox(patio.outline) : { minX: fallback.x - 60, minY: fallback.y - 74 };
-  const made = set.pieces.map(([id, x, y, deg]) => make(ITEM_BY_ID.get(id)!, { x: b.minX + x, y: b.minY + y }, deg));
+  const made = set.pieces.map(([id, x, y, deg]) => make(ITEM_BY_ID.get(id)!, { x: b.minX + x, y: b.minY + y }, deg)).map((s) => ({ ...s, set: group }));
   g.structures.push(...made);
-  return made.map((m) => m.id);
+  // the table first: it's in the middle, so that's what the view centres on
+  return made.sort((a, b) => Number(itemOf(b)?.group === "Tables") - Number(itemOf(a)?.group === "Tables")).map((m) => m.id);
 }
 /** Turn a placed piece into a different one, facing the same way in the same spot. */
 export function swapItem(g: Garden, id: string, itemId: string) {
@@ -105,7 +135,7 @@ export function swapItem(g: Garden, id: string, itemId: string) {
 
 /** Chairs tuck under tables, and a table can sit in the open corner of a sectional. */
 function tucks(a: Structure, b: Structure): boolean {
-  const table = (s: Structure) => itemOf(s)?.group === "Tables", seat = (s: Structure) => s.item === "dining_chair" || s.item === "sectional";
+  const table = (s: Structure) => itemOf(s)?.group === "Tables" && !itemOf(s)?.partOf, seat = (s: Structure) => s.item === "dining_chair" || s.item === "sectional";
   return (table(a) && seat(b)) || (table(b) && seat(a));
 }
 

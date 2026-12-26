@@ -67,7 +67,7 @@ export function focusView(g: Garden, sel: Selection, year: number, current: [num
   const target: V = [c.x * FT, groundAt(g, c) * FT + Math.max(1, tall * 0.4), c.y * FT];
   // porch furniture: stand back far enough to see the pieces around it
   const porchItem = sel.kind === "structure" && g.structures.some((s) => s.id === sel.id && s.item && onPatio(g, s));
-  const size = Math.max(b.w * FT, b.h * FT, tall, wide, porchItem ? 9 : 4);
+  const size = Math.max(b.w * FT, b.h * FT, tall, wide, porchItem ? 11 : 4);
   const distance = Math.min(120, size * 1.25 + 5 + tall * 0.25);
 
   // stand toward the middle of the yard

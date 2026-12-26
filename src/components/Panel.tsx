@@ -9,7 +9,7 @@ import { applyAuto, bbox, isSmooth, nodesToD, polylineLength, rectNodes, round1 
 import { SHAPES, flipNodes, shapeLike, sideDefaults, sidesOf, styleSide, type ShapeId, type SideStyle } from "../shapes";
 import { fmtLen, fmtSqFt } from "../format";
 import { fitNotes, itemFrame, itemOf, resizeItem, swapItem } from "../items";
-import { ITEMS, ITEM_GROUPS } from "../data/items";
+import { ITEMS, ITEM_GROUPS, ITEM_SETS } from "../data/items";
 import { Check, LengthField, NumField, Row, Select, TextField } from "./Fields";
 import { sunClass, sunHoursAt, type AreaSun, type dayShadows } from "../sun";
 import type { Phase, PlantCalendar } from "../types";
@@ -75,7 +75,9 @@ function Details({ store, year, month, setMonth, sel, setSel, warnings, areaSun,
   } else if (sel.kind === "structure") {
     const st = find(g.structures);
     if (st?.item) body = <ItemDetails st={st} g={g} year={year} edit={(fn) => edit((gg) => gg.structures.find((x) => x.id === st.id), fn)}
-      swap={(id) => { store.commit((gg) => swapItem(gg, st.id, id)); }} />;
+      swap={(id) => { store.commit((gg) => swapItem(gg, st.id, id)); }}
+      together={(on) => store.commit((gg) => { for (const x of gg.structures) if (x.set === st.set) x.together = on || undefined; })}
+      removeSet={() => { store.commit((gg) => { gg.structures = gg.structures.filter((x) => x.set !== st.set); }); setSel(null); }} />;
     else if (st) body = <StructureDetails st={st} edit={(fn) => edit((gg) => gg.structures.find((x) => x.id === st.id), fn)} />;
   } else if (sel.kind === "tree") {
     const t = find(g.trees);
@@ -388,17 +390,28 @@ function PathDetails({ w, edit }: { w: Walkway; edit: (fn: (w: Walkway) => void)
 
 const STRUCT_KINDS = ["house", "garage", "patio", "porch", "driveway", "ac_unit", "rain_barrel", "trellis_arch", "birdbath", "step", "spigot", "slab", "ramp", "other"] as const;
 /** A piece of furniture or a shed: try others in its place, set a real product's size, see whether it fits. */
-function ItemDetails({ st, g, year, edit, swap }: { st: Structure; g: Garden; year: number; edit: (fn: (s: Structure) => void) => void; swap: (id: string) => void }) {
+function ItemDetails({ st, g, year, edit, swap, together, removeSet }: { together: (on: boolean) => void; removeSet: () => void; st: Structure; g: Garden; year: number; edit: (fn: (s: Structure) => void) => void; swap: (id: string) => void }) {
   const item = itemOf(st), f = itemFrame(st), fixture = item?.group === "Fixtures", shed = item?.group === "Sheds";
+  const product = item?.partOf ? ITEM_SETS.find((s) => s.id === item.partOf) : undefined;
+  const mates = st.set ? g.structures.filter((x) => x.set === st.set).length : 0;
   return (
     <section>
       <h3><i className="dot" style={{ background: st.color }} />{st.label ?? item?.name}</h3>
       {fitNotes(g, st, year).map((n) => <p key={n.text} className={n.ok ? "ok" : "warn"}>{n.text}</p>)}
-      {!fixture && (
+      {product?.shop && (
+        <p className="small">Part of the <b>{product.name}</b>. {product.shop.price} at {product.shop.store} on {product.shop.seen}{product.shop.was ? ` (regular ${product.shop.was})` : ""}. <a href={product.shop.url} target="_blank" rel="noreferrer">See the listing</a></p>
+      )}
+      {mates > 1 && (
+        <div className="btns">
+          <label className="check"><input type="checkbox" checked={!!st.together} onChange={(e) => together(e.target.checked)} /> Move the whole set together</label>
+          <button onClick={removeSet}>Remove the whole set</button>
+        </div>
+      )}
+      {!fixture && !product && (
         <Row label="Try instead">
           <select value={st.item} onChange={(e) => swap(e.target.value)} aria-label="Try instead">
             {ITEM_GROUPS.filter((gr) => gr !== "Fixtures" && (gr === "Sheds") === shed).map((gr) => (
-              <optgroup key={gr} label={gr}>{ITEMS.filter((i) => i.group === gr).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup>
+              <optgroup key={gr} label={gr}>{ITEMS.filter((i) => i.group === gr && !i.partOf).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup>
             ))}
           </select>
         </Row>
@@ -408,7 +421,7 @@ function ItemDetails({ st, g, year, edit, swap }: { st: Structure; g: Garden; ye
       <Row label="Depth (front to back)"><LengthField value={f.d} min={3} onCommit={(v) => edit((x) => resizeItem(x, f.w, Math.max(3, v)))} /></Row>
       {!item?.flat && <Row label="Height"><LengthField value={st.heightIn} min={6} onCommit={(v) => edit((x) => { x.heightIn = Math.max(6, v); })} /></Row>}
       <Row label="Colour"><input type="color" value={st.color ?? "#888888"} onChange={(e) => { const c = e.target.value; edit((x) => { x.color = c; }); }} /></Row>
-      {!fixture && <p className="hint">Looking at a real one? Type in its size from the listing.</p>}
+      {!fixture && !product && <p className="hint">Looking at a real one? Type in its size from the listing.</p>}
     </section>
   );
 }

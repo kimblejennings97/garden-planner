@@ -1,4 +1,4 @@
-import type { Area, Garden, PotShape, PathNode, Placement, PlantType, Pt, Selection, Walkway } from "./types";
+import type { Area, Garden, PotShape, PathNode, Placement, PlantType, Pt, Selection, Walkway, Structure } from "./types";
 import { applyAuto,
   bbox, centroid, dist, mapNodes, pointInPolygon, pointsAlong, polygonArea, polylineLength,
   rotatePt, round1, sample,
@@ -152,13 +152,19 @@ export function selPoints(g: Garden, sel: Selection, year: number): Pt[] {
   switch (sel.kind) {
     case "area": { const a = g.areas.find((x) => x.id === sel.id); return a ? sample(a.shape, true) : []; }
     case "path": { const w = g.paths.find((x) => x.id === sel.id); return w ? sample(w.centerline, false) : []; }
-    case "structure": return g.structures.find((x) => x.id === sel.id)?.outline ?? [];
+    case "structure": return groupOf(g, sel.id).flatMap((s) => s.outline);
     case "fence": return g.lot.fences.find((x) => x.id === sel.id)?.points ?? [];
     case "water": return g.water?.find((x) => x.id === sel.id)?.points ?? [];
     case "tree": { const t = g.trees.find((x) => x.id === sel.id); return t ? [t.trunk] : []; }
     case "placement": { const p = season(g, year)?.placements.find((x) => x.id === sel.id); return p ? [p.at] : []; }
     default: return [];
   }
+}
+
+/** The structure itself, or its whole set when the set is kept together. */
+export function groupOf(g: Garden, id: string): Structure[] {
+  const s = g.structures.find((x) => x.id === id);
+  return !s ? [] : s.set && s.together ? g.structures.filter((x) => x.set === s.set) : [s];
 }
 
 /** Apply a point transform to whatever is selected (mutates g). */
@@ -173,7 +179,7 @@ export function transformSel(g: Garden, sel: Selection, year: number, f: (p: Pt)
       break;
     }
     case "path": { const w = g.paths.find((x) => x.id === sel.id); if (w) w.centerline = mapNodes(w.centerline, f); break; }
-    case "structure": { const s = g.structures.find((x) => x.id === sel.id); if (s) s.outline = s.outline.map(fp); break; }
+    case "structure": for (const s of groupOf(g, sel.id)) s.outline = s.outline.map(fp); break;
     case "fence": {
       const fe = g.lot.fences.find((x) => x.id === sel.id);
       if (fe) { fe.points = fe.points.map(fp); fe.gates = fe.gates?.map(fp); }
@@ -192,7 +198,8 @@ export function transformSel(g: Garden, sel: Selection, year: number, f: (p: Pt)
 export function rotateSel(g: Garden, sel: Selection, year: number, deg: number) {
   const pts = selPoints(g, sel, year);
   if (pts.length < 2) return;
-  const c = centroid(pts);
+  const b = bbox(pts);
+  const c = sel.kind === "structure" && groupOf(g, sel.id).length > 1 ? { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 } : centroid(pts);
   transformSel(g, sel, year, (p) => rotatePt(p, c, deg));
 }
 
@@ -224,7 +231,7 @@ export function deleteSel(g: Garden, sel: Selection, year: number) {
   switch (sel.kind) {
     case "area": g.areas = g.areas.filter((x) => x.id !== sel.id); break;
     case "path": g.paths = g.paths.filter((x) => x.id !== sel.id); break;
-    case "structure": g.structures = g.structures.filter((x) => x.id !== sel.id); break;
+    case "structure": { const gone = new Set(groupOf(g, sel.id)); g.structures = g.structures.filter((x) => !gone.has(x)); break; }
     case "fence": g.lot.fences = g.lot.fences.filter((x) => x.id !== sel.id); break;
     case "water": g.water = g.water?.filter((x) => x.id !== sel.id); break;
     case "tree": g.trees = g.trees.filter((x) => x.id !== sel.id); break;
@@ -259,7 +266,7 @@ export function duplicateSel(g: Garden, sel: Selection, year: number): Selection
       break;
     }
     case "path": made = copy(g.paths); break;
-    case "structure": made = copy(g.structures); break;
+    case "structure": { const c = copy(g.structures); if (c) { delete c.set; delete c.together; } made = c; break; }
     case "fence": made = copy(g.lot.fences); break;
     case "water": made = copy((g.water ??= [])); break;
     case "tree": made = copy(g.trees); break;

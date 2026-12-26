@@ -80,6 +80,10 @@ export interface Structure {
   color?: string;
   /** Furniture, a shed or a door: which piece in src/data/items.ts. Its outline starts with its back edge. */
   item?: string;
+  /** Pieces added together as one set share this. */
+  set?: string;
+  /** Move, turn and delete the whole set as one. */
+  together?: boolean;
   label?: string;
   estimated?: boolean;
 }

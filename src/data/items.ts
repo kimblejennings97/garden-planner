@@ -5,7 +5,7 @@
 // y is up from the floor, z runs from the back (-d/2) to the front (+d/2).
 
 export type Part =
-  | { k: "box" | "cyl"; p: [number, number, number]; s: [number, number, number]; c: string; r?: [number, number, number]; m?: "glass" | "metal" }
+  | { k: "box" | "cyl"; p: [number, number, number]; s: [number, number, number]; c: string; r?: [number, number, number]; m?: "glass" | "metal" | "soft" | "wicker" }
   /** An outline swept along x ("x": points are [z, y]) or along z ("z": points are [x, y]). */
   | { k: "sweep"; axis: "x" | "z"; pts: [number, number][]; from: number; to: number; c: string };
 
@@ -18,6 +18,8 @@ export interface Item {
   base?: number;
   /** Lies flat: other things can stand on it. */
   flat?: boolean;
+  /** Comes only as part of this set (an id in ITEM_SETS). */
+  partOf?: string;
   build: (w: number, d: number, h: number, c: string) => Part[];
 }
 
@@ -168,7 +170,51 @@ const leanTo = (w: number, d: number, h: number, c: string): Part[] => {
   ];
 };
 
-const WOOD = "#b98a5a", DARK = "#4b4138";
+// ---------- real products (sizes from the listings' own size charts) ----------
+const soft = (x: number, y: number, z: number, sx: number, sy: number, sz: number, c: string, r?: [number, number, number]): Part => ({ k: "box", p: [x, y, z], s: [sx, sy, sz], c, r, m: "soft" });
+const woven = (x: number, y: number, z: number, sx: number, sy: number, sz: number): Part => ({ k: "box", p: [x, y, z], s: [sx, sy, sz], c: RATTAN, m: "wicker" });
+const RATTAN = "#7a5a48", FEET = "#26262a", CORAL = "#d2505a";
+const feet = (w: number, d: number): Part[] => [-1, 1].flatMap((i) => [-1, 1].map((j) => box(i * (w / 2 - 2), 0.8, j * (d / 2 - 2), 2.6, 1.6, 2.6, FEET)));
+/** One section of a wicker sectional. `side`: which end is closed (1 = its left when you sit in it, -1 = right, 0 = armless). */
+const section = (side: -1 | 0 | 1, opt: { sideCushion?: boolean; pillow?: boolean } = {}) => (w: number, d: number, h: number, c: string): Part[] => {
+  const t = 3.8, seatW = w - (side ? t : 0), cx = (-side * t) / 2, y = 11.5, ch = h - y - 3;
+  return [
+    ...feet(w, d), woven(0, 6.55, 0, w, 9.9, d), woven(0, h / 2 + 0.8, -d / 2 + t / 2, w, h - 1.6, t),
+    ...(side ? [woven(side * (w / 2 - t / 2), h / 2 + 0.8, 0, t, h - 1.6, d)] : []),
+    soft(cx, y + 2, t / 2, seatW - 0.4, 4, d - t - 0.2, c),
+    soft(cx, y + 4 + ch / 2, -d / 2 + t + 2.6, seatW - 0.8, ch, 5, c, [-0.12, 0, 0]),
+    ...(opt.sideCushion ? [soft(side * (w / 2 - t - 2.6), y + 4 + ch / 2, 3, 5, ch, d - t - 6.5, c, [0, 0, -side * 0.12])] : []),
+    ...(opt.pillow ? [soft(side * (seatW / 2 - 8.5), y + 9.8, -d / 2 + t + 7.6, 14, 14, 4, CORAL, [-0.3, 0, 0])] : []),
+  ];
+};
+const ottoman = (w: number, d: number, _h: number, c: string): Part[] => [...feet(w, d), woven(0, 6.55, 0, w, 9.9, d), soft(0, 13.5, 0, w - 0.2, 4, d - 0.2, c)];
+const glassTable = (w: number, d: number, h: number): Part[] => [
+  ...feet(w, d), woven(0, h / 2 + 0.5, 0, w, h - 2, d), { k: "box", p: [0, h - 0.25, 0], s: [w - 1, 0.5, d - 1], c: "#20262c", m: "glass" },
+];
+/** Black sled-leg frame, wood arms, one seat cushion and `n` back cushions. */
+const sled = (n: number) => (w: number, d: number, h: number, c: string): Part[] => {
+  const arm = h * 0.777, t = 1.6, lean = Math.atan2(5, arm), F = "#2c2d30", inner = w - t * 2 - 0.4, bw = inner / n, bh = h - 16.5;
+  return [
+    ...[-1, 1].flatMap((i, _k, _a, x = i * (w / 2 - t / 2)) => [
+      box(x, arm / 2, d / 2 - t / 2, t, arm - 1, t, F), box(x, 0.8, 0, t, t, d, F), box(x, 12.4, 1.5, t, t, d - 5, F),
+      box(x, arm / 2, -d / 2 + 3.2, t, Math.hypot(arm, 5) - 1.6, t, F, [lean, 0, 0]), box(x, arm - 0.6, 2, 2.2, 1.2, d - 4, "#b8743c"),
+    ]),
+    box(0, 12.6, d / 2 - 1.2, inner, 1.6, 1.6, F), box(0, 12.6, -d / 2 + 6, inner, 1.6, 1.6, F),
+    ...[0.35, 0.85].map((k) => box(0, 14 + bh * k, -d / 2 + 2.6 - bh * (k - 0.5) * 0.2, inner - 1, 1.3, 0.9, F)),
+    soft(0, 15.4, 2.6, inner, 4.4, d - 5.6, c),
+    ...Array.from({ length: n }, (_, i) => soft(-inner / 2 + bw * (i + 0.5), 16.5 + bh / 2, -d / 2 + 5.4, bw - 0.4, bh, 4.2, c, [-0.2, 0, 0])),
+  ];
+};
+const slatTable = (w: number, d: number, h: number, c: string): Part[] => {
+  const F = "#2c2d30", t = 1.6, half = (w - t * 3) / 2, n = 5, sw = (d - t * 2) / n;
+  return [
+    ...[-1, 1].flatMap((i) => [box(i * (w / 2 - t / 2), t / 2, 0, t, t, d, F), ...[-1, 1].map((j) => box(i * (w / 2 - t / 2), h / 2, j * (d / 2 - t / 2), t, h, t, F)), box(0, h - t / 2, i * (d / 2 - t / 2), w, t, t, F)]),
+    ...[-1, 0, 1].map((i) => box(i * (w / 2 - t / 2), h - t / 2, 0, t, t, d, F)),
+    ...[-1, 1].flatMap((i) => Array.from({ length: n }, (_, k) => box((i * (half + t)) / 2, h - 0.6, -d / 2 + t + sw * (k + 0.5), half, 0.9, sw - 0.35, c))),
+  ];
+};
+
+const WOOD = "#b98a5a", DARK = "#4b4138", GRAY = "#7b7d7f";
 export const ITEMS: Item[] = [
   { id: "loveseat", name: "Loveseat", group: "Seating", w: 52, d: 30, h: 33, color: DARK, build: sofa(2) },
   { id: "sofa", name: "Sofa (3 seats)", group: "Seating", w: 76, d: 31, h: 33, color: DARK, build: sofa(3) },
@@ -195,13 +241,36 @@ export const ITEMS: Item[] = [
   { id: "shed_barn_8x8", name: "Barn 8×8", group: "Sheds", w: 96, d: 96, h: 112, color: "#9c4a3a", build: barn },
   { id: "shed_8x10", name: "Gable 8×10", group: "Sheds", w: 96, d: 120, h: 102, color: "#b8a88c", build: gable },
   { id: "shed_barn_10x12", name: "Barn 10×12", group: "Sheds", w: 120, d: 144, h: 128, color: "#9c4a3a", build: barn },
+  { id: "lofka5_left", name: "End section", partOf: "lofka5", group: "Seating", w: 27.8, d: 27.8, h: 25.2, color: GRAY, build: section(1, { pillow: true }) },
+  { id: "lofka5_right", name: "End section", partOf: "lofka5", group: "Seating", w: 27.8, d: 27.8, h: 25.2, color: GRAY, build: section(-1, { pillow: true }) },
+  { id: "lofka5_mid", name: "Armless section", partOf: "lofka5", group: "Seating", w: 24, d: 27.8, h: 25.2, color: GRAY, build: section(0) },
+  { id: "lofka5_ottoman", name: "Ottoman", partOf: "lofka5", group: "Seating", w: 24, d: 24.2, h: 15.5, color: GRAY, build: ottoman },
+  { id: "lofka5_table", name: "Glass table", partOf: "lofka5", group: "Tables", w: 23.6, d: 23.6, h: 14.7, color: RATTAN, build: glassTable },
+  { id: "lofka7_corner", name: "Corner section", partOf: "lofka7", group: "Seating", w: 28, d: 28, h: 25, color: "#85878a", build: section(1, { sideCushion: true }) },
+  { id: "lofka7_mid", name: "Armless section", partOf: "lofka7", group: "Seating", w: 24, d: 28, h: 25, color: "#85878a", build: section(0) },
+  { id: "lofka7_table", name: "Glass table", partOf: "lofka7", group: "Tables", w: 25, d: 25, h: 14, color: RATTAN, build: glassTable },
+  { id: "lofka4_loveseat", name: "Loveseat", partOf: "lofka4", group: "Seating", w: 50.1, d: 25.9, h: 31.4, color: "#66686b", build: sled(2) },
+  { id: "lofka4_chair", name: "Armchair", partOf: "lofka4", group: "Seating", w: 26.5, d: 25.9, h: 31.4, color: "#66686b", build: sled(1) },
+  { id: "lofka4_table", name: "Wood-top table", partOf: "lofka4", group: "Tables", w: 43.3, d: 23.6, h: 15.9, color: "#d3a561", build: slatTable },
   { id: "sliding_door", name: "Sliding glass door", group: "Fixtures", w: 72, d: 5, h: 81, base: 4, color: "#efece4", build: slider },
 ];
 export const ITEM_BY_ID = new Map(ITEMS.map((i) => [i.id, i]));
 export const ITEM_GROUPS: ItemGroup[] = ["Seating", "Tables", "Porch extras", "Sheds", "Fixtures"];
 
 /** Ready-arranged sets: [item, inches from the porch's west edge, inches from its north edge, turn]. */
-export const ITEM_SETS: { id: string; name: string; pieces: [string, number, number, number][] }[] = [
+export interface ItemSet {
+  id: string; name: string; pieces: [string, number, number, number][];
+  /** A real product: what the listing said on the day it was added. */
+  shop?: { store: string; url: string; price: string; was?: string; seen: string; size: string };
+}
+const lowes = "https://www.lowes.com/pd/";
+export const ITEM_SETS: ItemSet[] = [
+  { id: "lofka5", name: "Lofka 5-piece wicker sectional", pieces: [["lofka5_left", 14, 134, 180], ["lofka5_mid", 39.9, 134, 180], ["lofka5_right", 65.8, 134, 180], ["lofka5_ottoman", 14, 108, 180], ["lofka5_table", 52, 92, 0]],
+    shop: { store: "Lowe's", price: "$289.99", was: "$399.99", seen: "Dec 26, 2026", size: "80″ sofa, 52″ deep with ottoman", url: lowes + "Lofka-5-Piece-Patio-Furniture-Set-All-Weather-Wicker-Outdoor-Conversation-Set-with-Removable-Cushions-Tempered-Glass-Table-2-Pillows-Gray/9144163" } },
+  { id: "lofka7", name: "Lofka 7-piece wicker sectional", pieces: [["lofka7_corner", 14, 134, 180], ["lofka7_mid", 40, 134, 180], ["lofka7_mid", 64, 134, 180], ["lofka7_mid", 14, 108, 270], ["lofka7_mid", 14, 84, 270], ["lofka7_corner", 14, 58, 270], ["lofka7_table", 57, 86, 0]],
+    shop: { store: "Lowe's", price: "$449.99", was: "$699.99", seen: "Dec 26, 2026", size: "seats 6, shown as an L", url: lowes + "Lofka-7-Piece-Wicker-Patio-Furniture-Set-All-Weather-Outdoor-Sectional-Sofa-with-Waterproof-Cushions-Modular-Wicker-Conversation-Set-Gray/9144158" } },
+  { id: "lofka4", name: "Lofka 4-piece loveseat set", pieces: [["lofka4_loveseat", 48, 134, 180], ["lofka4_table", 48, 92, 0], ["lofka4_chair", 30, 46, 0], ["lofka4_chair", 66, 46, 0]],
+    shop: { store: "Lowe's", price: "$279.99", was: "$399.99", seen: "Dec 26, 2026", size: "50″ loveseat, 2 chairs, table", url: lowes + "Lofka-4-Pieces-Patio-Chairs-Set-and-Patio-Porch-Furniture-Set-for-Garden-Patio-Outdoor-Conversation-Set-Gray/9144175" } },
   { id: "talk", name: "Conversation set", pieces: [["loveseat", 52, 131, 180], ["armchair", 28, 18, 0], ["armchair", 66, 18, 0], ["coffee_table", 48, 76, 0]] },
   { id: "lounge", name: "Sectional + table", pieces: [["sectional", 45, 111, 180], ["coffee_table", 26, 98, 0]] },
   { id: "dine4", name: "Dining for 4", pieces: [["round_table", 46, 76, 0], ["dining_chair", 46, 45, 0], ["dining_chair", 46, 107, 180], ["dining_chair", 15, 76, 270], ["dining_chair", 77, 76, 90]] },

@@ -4,11 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Line, OrbitControls, Sky } from "@react-three/drei";
 import { ItemMesh } from "./ItemMesh";
-import { floorAt, isShed, itemFrame, itemRect, onPatio } from "../items";
+import { floorAt, isLoose, isShed, itemFrame, itemRect, onPatio, snapMove } from "../items";
 import { tex, type TexName } from "../textures";
 import * as THREE from "three";
 import type { Area, Garden, Pt, Selection, Structure, Tree, Walkway } from "../types";
-import { areaMetrics, areaPolygon, clusterSpacing, clusterSpots, groundAt, isActive, plantCount, plantMap, season, stones } from "../model";
+import { areaMetrics, areaPolygon, clusterSpacing, clusterSpots, groundAt, isActive, plantCount, plantMap, season, stones, groupOf } from "../model";
 import { autoPhase, phaseOf } from "../calendar";
 import { focusView } from "../focus3d";
 import { CATALOG_BY_ID } from "../data/catalog";
@@ -24,7 +24,11 @@ interface Props {
   year: number;
   month: number;
   sel: Selection | null;
-  setSel: (s: Selection | null) => void;
+  setSel: (s: Selection | null, opts?: { zoom?: boolean }) => void;
+  /** Move a piece of furniture (inches). */
+  onMoveItem: (id: string, d: Pt) => void;
+  /** Line pieces up with their neighbours while dragging. */
+  snap: boolean;
   sunPos: SunPos | null; // null = sun overlay off (use a pleasant default light)
   sunDate: Date;
   areaSun: Map<string, AreaSun> | null;
@@ -618,7 +622,69 @@ function FocusRig({ g, year, sel, focus }: { g: Garden; year: number; sel: Selec
   return null;
 }
 
-function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, focus, porchRoof }: Omit<Props, "zoomTick"> & { labels: boolean; focus: number; porchRoof: boolean }) {
+/** Furniture, sheds and doors. Furniture can be dragged across the floor; a shed once it's selected. */
+function Items({ g, sel, setSel, onMoveItem, snap, onPick }: Pick<Props, "g" | "sel" | "setSel" | "onMoveItem" | "snap"> & { onPick: (s: Selection) => (e: ThreeEvent<MouseEvent>) => void }) {
+  const { camera, gl, controls } = useThree() as unknown as { camera: THREE.PerspectiveCamera; gl: THREE.WebGLRenderer; controls: (THREE.EventDispatcher<{ start: object }> & { enabled: boolean }) | null };
+  // the garden itself only changes on release, so the rest of the yard isn't redrawn at every step
+  const [drag, setDrag] = useState<{ g: Garden; ids: Set<string>; d: Pt } | null>(null);
+  const stopDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopDrag.current?.(), []);
+  const picked = new Set(sel?.kind === "structure" ? groupOf(g, sel.id).map((s) => s.id) : []);
+
+  const down = (st: Structure) => (e: ThreeEvent<PointerEvent>) => {
+    const ev = e.nativeEvent;
+    if (ev.button !== 0 || ev.shiftKey || ev.ctrlKey || ev.metaKey || stopDrag.current) return;
+    e.stopPropagation();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -e.point.y), from = e.point.clone(), hit = new THREE.Vector3(), ray = new THREE.Raycaster();
+    const ids = new Set(groupOf(g, st.id).map((s) => s.id));
+    let d: Pt | null = null;
+    if (controls) { controls.dispatchEvent({ type: "start" }); controls.enabled = false; } // hold the view still
+    const move = (m: PointerEvent) => {
+      if (m.pointerId !== ev.pointerId || (!d && Math.hypot(m.clientX - ev.clientX, m.clientY - ev.clientY) <= 5)) return;
+      const r = gl.domElement.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2(((m.clientX - r.left) / r.width) * 2 - 1, 1 - ((m.clientY - r.top) / r.height) * 2), camera);
+      if (!ray.ray.intersectPlane(plane, hit) || hit.distanceTo(from) > 150) return; // pointing at the sky
+      if (!d) { document.body.style.cursor = "grabbing"; setSel({ kind: "structure", id: st.id }, { zoom: false }); }
+      d = { x: (hit.x - from.x) / FT, y: (hit.z - from.z) / FT };
+      if (snap) d = snapMove(g, st.id, d);
+      setDrag({ g, ids, d });
+    };
+    const end = (keep: boolean) => {
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel); window.removeEventListener("pointerdown", second, true);
+      stopDrag.current = null;
+      document.body.style.cursor = "";
+      if (controls) controls.enabled = true;
+      if (d && keep) onMoveItem(st.id, d); else setDrag(null);
+    };
+    const up = (m: PointerEvent) => { if (m.pointerId === ev.pointerId) end(true); };
+    const cancel = () => end(false);
+    const second = (m: PointerEvent) => { if (m.pointerId !== ev.pointerId) end(false); }; // a second finger: they want to turn or zoom
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel); window.addEventListener("pointerdown", second, true);
+    stopDrag.current = cancel;
+  };
+
+  return (
+    <>
+      {g.structures.filter((s) => s.item).map((s) => {
+        const d = drag && drag.g === g && drag.ids.has(s.id) ? drag.d : null;
+        const st = d ? { ...s, outline: s.outline.map((p) => ({ x: p.x + d.x, y: p.y + d.y })) } : s;
+        const floor = floorAt(g, mid0(st.outline)), pad = newConcrete(g, st);
+        const fixture = s.item === "sliding_door";
+        return (
+          <group key={s.id}>
+            {pad && <Prism pts={pad} heightIn={floor - 0.3} top={{ map: "concrete", tint: "#f4f2ee" }} side={{ map: "concrete" }} />}
+            <ItemMesh st={st} floor={floor} selected={picked.has(s.id)} selColor={SEL} onClick={onPick({ kind: "structure", id: s.id })}
+              onDown={isLoose(s) || (!fixture && picked.has(s.id)) ? down(s) : undefined} />
+          </group>
+        );
+      })}
+    </>
+  );
+}
+
+function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, focus, porchRoof, onMoveItem, snap }: Omit<Props, "zoomTick"> & { labels: boolean; focus: number; porchRoof: boolean }) {
   // furniture picked under the porch roof: lift the roof and posts off to see it
   const underRoof = sel?.kind === "structure" && g.structures.some((s) => s.id === sel.id && s.item && onPatio(g, s));
   const W = g.lot.width * FT, H = g.lot.depth * FT;
@@ -685,15 +751,7 @@ function Scene({ g, year, month, sel, setSel, sunPos, sunDate, areaSun, labels, 
       {(g.lot.grades ?? []).map((gr) => (
         <Prism key={gr.id} pts={gr.outline} heightIn={gr.heightIn} top={{ map: "grass" }} side={{ map: "dirt" }} cast={false} />
       ))}
-      {g.structures.filter((st) => st.item).map((st) => {
-        const c = mid(st.outline), floor = floorAt(g, c), pad = newConcrete(g, st);
-        return (
-          <group key={st.id}>
-            {pad && <Prism pts={pad} heightIn={floor - 0.3} top={{ map: "concrete", tint: "#f4f2ee" }} side={{ map: "concrete" }} />}
-            <ItemMesh st={st} floor={floor} selected={isSel("structure", st.id)} selColor={SEL} onClick={pick({ kind: "structure", id: st.id })} />
-          </group>
-        );
-      })}
+      <Items g={g} sel={sel} setSel={setSel} onMoveItem={onMoveItem} snap={snap} onPick={pick} />
       {g.structures.filter((st) => !st.item).map((st) => (
         <group key={st.id} position={[0, gnd(mid(st.outline)), 0]}>
           <StructureMesh st={st} roof={porchRoof && !underRoof} posts={st.kind === "patio" && !underRoof ? freeCorners(g, st) : []} ground={groundAt(g, mid(st.outline))} selected={isSel("structure", st.id)} onClick={pick({ kind: "structure", id: st.id })} />
@@ -776,7 +834,7 @@ export default function View3D(props: Props) {
         <label className="check"><input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} /> Labels</label>
         {g.structures.some((s) => s.kind === "patio") && <label className="check" title="Take the porch roof off to see the furniture"><input type="checkbox" checked={porchRoof} onChange={(e) => setPorchRoof(e.target.checked)} /> Porch roof</label>}
         <button disabled={!props.sel} onClick={() => setFocus((n) => n + 1)} title="Fly the camera to the selected bed, plant or tree">🔍 Zoom to selected</button>
-        <span className="muted small">Drag to move around · right-drag (or Shift-drag) to turn · scroll to zoom · arrows / WASD to slide · click to select</span>
+        <span className="muted small">Drag to move around · drag furniture to rearrange it · right-drag (or Shift-drag) to turn · scroll to zoom · arrows / WASD to slide · click to select</span>
       </div>
     </div>
   );

@@ -7,11 +7,10 @@ import {
 } from "../geometry";
 import {
   areaAt, areaMetrics, clone, ensurePlant, isActive, plantMap, season, selNodes, setSelNodes, stones, transformSel, uid,
-  type Warning, clusterSpacing, clusterSpots, footprintIn, plantCount,
-} from "../model";
+  type Warning, clusterSpacing, clusterSpots, footprintIn, plantCount, groupOf } from "../model";
 import { fmtLen } from "../format";
 import { sidePoints, sidesOf } from "../shapes";
-import { isShed, itemFrame, itemOf } from "../items";
+import { isLoose, isShed, itemFrame, itemOf, snapMove } from "../items";
 import { heatColor, towardSun, type AreaSun, type Shade, type SunPos } from "../sun";
 import { PHASE_SCALE, isGhost, phaseColor, phaseOf } from "../calendar";
 
@@ -155,7 +154,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
     if (multi()) return;
     // big things (beds, the house, fences, trees...) only move once they're selected: dragging one
     // that isn't selected pans the view, and a click selects it. Plants can be dragged straight away.
-    if (!isSelected(target) && target.kind !== "placement") { startPan(e, target); return; }
+    if (!isSelected(target) && target.kind !== "placement" && !(target.kind === "structure" && isLoose(g.structures.find((x) => x.id === target.id)))) { startPan(e, target); return; }
     if (!isSelected(target)) setSel(target, { zoom: false });
     drag.current = { type: "move", tap, sel: target, start: toWorld(e.clientX, e.clientY), base: store.ref.current, moved: false, sx: e.clientX, sy: e.clientY };
   };
@@ -210,7 +209,8 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
     const next = clone(d.base);
     if (d.type === "move") {
       let delta = sub(w, d.start);
-      if (snap) delta = snapPt(delta, snap);
+      const loose = d.sel.kind === "structure" && isLoose(d.base.structures.find((x) => x.id === d.sel.id));
+      if (snap) delta = loose ? snapMove(d.base, d.sel.id, delta) : snapPt(delta, snap); // furniture lines up with its neighbours
       transformSel(next, d.sel, year, (p) => add(p, delta));
     } else {
       const info = selNodes(next, d.sel);
@@ -243,7 +243,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
     const d = drag.current;
     if (d?.type === "pan" && !d.moved && e.button === 0) setSel(d.pick ?? null);
     // a plant that was clicked (not dragged): now fly to it
-    if (d?.type === "move" && !d.moved && (d.tap || d.sel.kind === "placement")) setSel(d.tap ?? d.sel);
+    if (d?.type === "move" && !d.moved && (d.tap || d.sel.kind === "placement" || (d.sel.kind === "structure" && isLoose(store.ref.current.structures.find((x) => x.id === d.sel.id))))) setSel(d.tap ?? d.sel);
     if (d?.type === "node" && d.insert) {
       added.current = { t: performance.now(), x: e.clientX, y: e.clientY };
       if (!d.moved) {
@@ -345,7 +345,7 @@ export function Canvas({ store, year, sel, setSel, snap, warnings, view, setView
   };
 
   const renderItem = (st: Structure) => {
-    const { c } = itemFrame(st), item = itemOf(st), selected = isSel("structure", st.id), [, , r, l] = st.outline;
+    const { c } = itemFrame(st), item = itemOf(st), selected = sel?.kind === "structure" && groupOf(g, sel.id).some((x) => x.id === st.id), [, , r, l] = st.outline;
     const door = item?.id === "sliding_door", k = isShed(st) ? 0.25 : 0; // the front: a bold line, just the doors on a shed
     const f1 = lerp(l, r, k), f2 = lerp(l, r, 1 - k), wide = dist(l, r) * s;
     return (

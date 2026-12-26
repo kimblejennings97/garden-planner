@@ -6,8 +6,8 @@ import { seedGarden, patchedOnLoad, useGarden } from "./store";
 import { migrate, PATCH_BASE } from "./migrations";
 import type { Garden, Selection } from "./types";
 import { AddItems } from "./components/AddItems";
-import { addItem, addItemSet } from "./items";
-import { selPoints, checks, copyPerennialsForward, deleteSel, duplicateSel, ensureSeason, selNodes, setSelNodes, uid, addPotAt } from "./model";
+import { addItem, addItemSet, setsOnPorch } from "./items";
+import { transformSel, selPoints, checks, copyPerennialsForward, deleteSel, duplicateSel, ensureSeason, selNodes, setSelNodes, uid, addPotAt } from "./model";
 import { bbox, rectNodes, round1, snapPt } from "./geometry";
 import { exportPng } from "./exportPng";
 import { SunBar, initialSun, parseDay, sunDateOf, type SunState } from "./components/SunBar";
@@ -317,7 +317,8 @@ export default function App() {
         <div className="stage">
           {mode3d && (
             <Suspense fallback={<div className="loading3d">Loading 3D…</div>}>
-              <View3D g={g} year={year} month={month} sel={sel} setSel={setSel} sunPos={sun.on ? sunPos : null} sunDate={sun.on ? sunDate : new Date(year, month - 1, 15, 10)} areaSun={areaSun} canvasRef={glRef} zoomTick={zoomTick} />
+              <View3D g={g} year={year} month={month} sel={sel} setSel={setSel} sunPos={sun.on ? sunPos : null} sunDate={sun.on ? sunDate : new Date(year, month - 1, 15, 10)} areaSun={areaSun} canvasRef={glRef} zoomTick={zoomTick}
+                snap={snapOn} onMoveItem={(id, d) => store.commit((gg) => transformSel(gg, { kind: "structure", id }, year, (p) => ({ x: p.x + d.x, y: p.y + d.y })))} />
             </Suspense>
           )}
           <div className={mode3d ? "hidden2d" : "stage2d"}>
@@ -347,15 +348,15 @@ export default function App() {
             </div>
           )}
           {showSync && <SyncDialog sync={sync} onClose={() => setShowSync(false)} />}
-          {showItems && <AddItems onClose={() => setShowItems(false)}
+          {showItems && <AddItems hasSet={setsOnPorch(g)} onClose={() => setShowItems(false)}
             onItem={(item) => {
               let id = "";
               store.commit((gg) => { id = addItem(gg, item, viewCenter()); });
               setShowItems(false); setSel({ kind: "structure", id }); setTab("details");
             }}
-            onSet={(set) => {
+            onSet={(set, replace) => {
               let ids: string[] = [];
-              store.commit((gg) => { ids = addItemSet(gg, set, viewCenter()); });
+              store.commit((gg) => { ids = addItemSet(gg, set, viewCenter(), replace); });
               setShowItems(false); setSel({ kind: "structure", id: ids[0] }); setTab("details");
             }} />}
           {layoutDlg === "new" && <NewLayoutDialog store={store} onClose={() => setLayoutDlg("")} onDone={(n) => { setLayoutDlg(""); setSel(null); flash(`Created “${n}”. Your other layouts are unchanged.`); }} />}

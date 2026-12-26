@@ -10,6 +10,8 @@ export type Part =
   | { k: "sweep"; axis: "x" | "z"; pts: [number, number][]; from: number; to: number; c: string };
 
 export type ItemGroup = "Seating" | "Tables" | "Porch extras" | "Sheds" | "Fixtures";
+/** A real product: what the listing said on the day it was added. */
+export interface Shop { store: string; url: string; price: string; was?: string; seen: string; size?: string; note?: string }
 export interface Item {
   id: string; name: string; group: ItemGroup;
   w: number; d: number; h: number;
@@ -20,6 +22,7 @@ export interface Item {
   flat?: boolean;
   /** Comes only as part of this set (an id in ITEM_SETS). */
   partOf?: string;
+  shop?: Shop;
   build: (w: number, d: number, h: number, c: string) => Part[];
 }
 
@@ -171,6 +174,60 @@ const leanTo = (w: number, d: number, h: number, c: string): Part[] => {
 };
 
 // ---------- real products (sizes from the listings' own size charts) ----------
+interface ShedLook {
+  /** "front" / "side": a flat roof that is highest at the front, or at the right-hand side as you face the door, dropping `drop` inches. */
+  roof: "gable" | "front" | "side"; rise?: number; drop?: number;
+  doorW: number; doorH: number; doorX?: number; single?: boolean; doorC?: string;
+  trim: string; frontC?: string; roofC: string; baseC: string; over?: [number, number];
+  /** Windows: small ones at the top of the doors, or one on the left-hand wall. */
+  panes?: "doors" | "side"; vents?: string; lap?: boolean;
+}
+/** A shed drawn to match one real listing. */
+const realShed = (o: ShedLook) => (w: number, d: number, h: number, c: string): Part[] => {
+  const half = w / 2, f = d / 2, t = 2, [ox, oz] = o.over ?? [2, 2], front = o.frontC ?? c, door = o.doorC ?? front;
+  const out: Part[] = [box(0, 1, 0, w, 2, d, o.baseC)];
+  let wallF: number;
+  if (o.roof === "gable") {
+    const rise = o.rise ?? 12, eave = h - rise - t; wallF = eave;
+    out.push({ k: "sweep", axis: "z", from: -f, to: f, c, pts: [[-half, 2], [half, 2], [half, eave], [0, h - t], [-half, eave]] });
+    const a = Math.atan2(rise, half), run = half + ox, l = run / Math.cos(a);
+    for (const i of [-1, 1]) out.push({ k: "box", p: [(i * run) / 2, h - t / 2 - (run / 2) * Math.tan(a), 0], s: [l, t, d + oz * 2], c: o.roofC, r: [0, 0, -i * a] });
+    if (front !== c) out.push({ k: "sweep", axis: "z", from: f, to: f + 0.4, c: front, pts: [[-half, 2], [half, 2], [half, eave], [0, h - t], [-half, eave]] });
+  } else {
+    const drop = o.drop ?? 6, hi = h - t, lo = hi - drop, side = o.roof === "side", a = Math.atan2(drop, side ? w : d);
+    wallF = side ? lo : hi;
+    out.push(side ? { k: "sweep", axis: "z", from: -f, to: f, c, pts: [[-half, 2], [half, 2], [half, hi], [-half, lo]] } : { k: "sweep", axis: "x", from: -half, to: half, c, pts: [[-f, 2], [f, 2], [f, hi], [-f, lo]] });
+    out.push({ k: "box", p: [0, (hi + lo) / 2 + t / 2, 0], s: side ? [Math.hypot(w, drop) + ox * 2, t, d + oz * 2] : [w + ox * 2, t, Math.hypot(d, drop) + oz * 2], c: o.roofC, r: side ? [0, 0, a] : [-a, 0, 0] });
+  }
+  // wall panels: upright ribs, or lapped boards
+  const low = o.roof === "gable" ? wallF : Math.min(wallF, h - t - (o.drop ?? 6));
+  const line = shade(c, -0.22), fline = shade(front, -0.22);
+  if (o.lap) for (let y = 9; y < low - 2; y += 7) out.push(box(0, y, 0, w + 0.5, 0.35, d + 0.5, line));
+  else {
+    const nx = Math.round(w / 6), nz = Math.round(d / 6);
+    for (let i = 1; i < nx; i++) for (const j of [-1, 1]) out.push(box(-half + (w * i) / nx, (2 + low) / 2, j * (f + 0.2), 0.5, low - 2, 0.6, j > 0 ? fline : line));
+    for (let i = 1; i < nz; i++) out.push(box(0, (2 + low) / 2, -f + (d * i) / nz, w + 0.7, low - 2, 0.5, line));
+  }
+  for (const i of [-1, 1]) for (const j of [-1, 1]) out.push(box(i * (half - 0.6), (2 + low) / 2, j * (f - 0.6), 2.4, low - 2, 2.4, o.trim));
+  // doors
+  const dx = o.doorX ?? 0, dh = Math.min(o.doorH, wallF - 3), y = 2.5 + dh / 2, z = f + 1, leaf = o.single ? o.doorW : o.doorW / 2;
+  out.push(box(dx, y, f + 0.6, o.doorW + 3, dh + 2, 0.9, o.trim));
+  for (const i of o.single ? [0] : [-1, 1]) {
+    const x = dx + (i * leaf) / 2;
+    out.push(box(x, y, z, leaf - 0.7, dh, 1, door));
+    if (o.lap) for (let q = 9; q < dh; q += 7) out.push(box(x, q, z + 0.45, leaf - 0.7, 0.35, 0.3, shade(door, -0.22)));
+    else for (let q = 1; q < Math.round(leaf / 6); q++) out.push(box(x - leaf / 2 + (leaf * q) / Math.round(leaf / 6), y, z + 0.45, 0.4, dh, 0.3, shade(door, -0.25)));
+    if (o.panes === "doors") {
+      const py = 2.5 + dh - 15;
+      out.push(box(x, py, z + 0.5, 15, 17, 0.8, shade(door, -0.3)), ...[-1, 1].flatMap((a) => [-1, 1].map((b) => box(x + a * 3.4, py + b * 4, z + 0.8, 5.8, 6.8, 0.6, "#a9bcc6"))));
+    }
+  }
+  out.push(box(o.single ? dx + leaf / 2 - 3.5 : dx + 2.6, 2.5 + dh * 0.52, z + 1, 1.6, 6, 1.2, "#1f2022"));
+  if (o.panes === "side") out.push(box(-half - 0.2, low * 0.66, 0, 1, 24, 15, o.trim), box(-half - 0.6, low * 0.66, 0, 0.8, 21, 12, "#a9bcc6"), box(-half - 0.9, low * 0.66, 0, 0.6, 21, 1, o.trim), box(-half - 0.9, low * 0.66, 0, 0.6, 1, 12, o.trim));
+  if (o.vents) for (const i of o.roof === "side" ? [half - 10] : !o.lap ? [-5, 5] : [0]) out.push(box(i, o.roof === "gable" ? wallF + (o.rise ?? 12) * 0.42 : h - 6, f + 0.6, 8, 3.4, 0.7, o.vents));
+  return out;
+};
+const lowes = "https://www.lowes.com/pd/", SEEN = "Dec 26, 2026";
 const soft = (x: number, y: number, z: number, sx: number, sy: number, sz: number, c: string, r?: [number, number, number]): Part => ({ k: "box", p: [x, y, z], s: [sx, sy, sz], c, r, m: "soft" });
 const woven = (x: number, y: number, z: number, sx: number, sy: number, sz: number): Part => ({ k: "box", p: [x, y, z], s: [sx, sy, sz], c: RATTAN, m: "wicker" });
 const RATTAN = "#7a5a48", FEET = "#26262a", CORAL = "#d2505a";
@@ -233,6 +290,21 @@ export const ITEMS: Item[] = [
   { id: "deck_box", name: "Storage bench", group: "Porch extras", w: 48, d: 22, h: 23, color: "#8b7d6b", build: deckBox },
   { id: "rack", name: "Shelf rack", group: "Porch extras", w: 28, d: 12, h: 36, color: "#a8703c", build: rack },
   { id: "heater", name: "Patio heater", group: "Porch extras", w: 32, d: 32, h: 87, color: "#5a5048", build: heater },
+  { id: "shed_veikous_4x6", name: "Veikous 4×6 steel lean-to", group: "Sheds", w: 51.6, d: 70.6, h: 77.1, color: "#5d6370",
+    shop: { store: "Lowe's", price: "$265.44", seen: SEEN, note: "4.3 stars from 151 reviews. No floor.", url: lowes + "VEIKOUS-4-ft-x-6-ft-Galvanized-Steel-Storage-lean-to-shed-Green/5014012639" },
+    build: realShed({ roof: "side", drop: 12, doorW: 21.8, doorH: 60, doorX: -1, single: true, doorC: "#3f444e", trim: "#565c68", roofC: "#474d58", baseC: "#8d9094", over: [2, 2], vents: "#444a55" }) },
+  { id: "shed_outsunny_7x4", name: "Outsunny 7×4 steel", group: "Sheds", w: 80, d: 46, h: 72.8, color: "#6e665f",
+    shop: { store: "Lowe's", price: "$273.98", seen: SEEN, note: "4.1 stars from 79 reviews. Sliding doors. Comes with a floor frame, not a floor.", url: lowes + "Outsunny-Outsunny-7-x-4-Metal-Outdoor-Shed-Organizer-and-Garden-Storage-with-4-Vents-for-Airflow-and-2-Easy-Sliding-Doors-White-Grey/5001960161" },
+    build: realShed({ roof: "gable", rise: 10, doorW: 37.8, doorH: 59.8, trim: "#e6e6e2", roofC: "#8d979d", baseC: "#d9d9d5", over: [1.9, 2.6], vents: "#e6e6e2" }) },
+  { id: "shed_lofka_6x4", name: "Lofka 6×4 resin", group: "Sheds", w: 67.1, d: 48.6, h: 82.7, color: "#a3a6a8",
+    shop: { store: "Lowe's", price: "$419.99", was: "$799.99", seen: SEEN, note: "4.0 stars from 10 reviews. Floor included. Sold and shipped by another seller, HOMECORE LLC.", url: lowes + "Lofka-6x4-FT-Resin-Storage-Shed-Plastic-Shed-with-Lockable-Doors-for-Garden-Backyard/9149515" },
+    build: realShed({ roof: "gable", rise: 13, doorW: 48.2, doorH: 68.3, trim: "#eceeee", roofC: "#c9cccd", baseC: "#2c2d2f", panes: "side", vents: "#eceeee", lap: true }) },
+  { id: "shed_craftsman_6x4", name: "Craftsman 6×4 resin", group: "Sheds", w: 69.5, d: 44.3, h: 77.5, color: "#85878a",
+    shop: { store: "Lowe's", price: "$549.00", seen: SEEN, note: "4.5 stars from 84 reviews. Floor included.", url: lowes + "CRAFTSMAN-6-ft-x-4-ft-Vertical-Gray-Lean-to-Roof-Plastic-Resin-Storage-Shed/5019104655" },
+    build: realShed({ roof: "front", drop: 4, doorW: 63, doorH: 70, trim: "#74767a", roofC: "#2b2c2e", baseC: "#2b2c2e", over: [0.6, 0.6] }) },
+  { id: "shed_keter_6x4", name: "Keter Darwin 6×4 resin", group: "Sheds", w: 75, d: 48, h: 87, color: "#808286",
+    shop: { store: "Lowe's", price: "$599.00", seen: SEEN, note: "4.0 stars from 65 reviews. Floor included.", url: lowes + "Keter-Darwin-6x4-Grey-Black-Door/5016719459" },
+    build: realShed({ roof: "gable", rise: 11, doorW: 46.9, doorH: 73.9, trim: "#3e4043", frontC: "#4d4f53", roofC: "#4b4c50", baseC: "#2b2c2e", panes: "doors" }) },
   { id: "shed_lean_6x4", name: "Lean-to 6×4", group: "Sheds", w: 72, d: 48, h: 84, color: "#8a9a86", build: leanTo },
   { id: "shed_6x6", name: "Gable 6×6", group: "Sheds", w: 72, d: 72, h: 90, color: "#b8a88c", build: gable },
   { id: "shed_7x7", name: "Resin 7×7", group: "Sheds", w: 84, d: 84, h: 90, color: "#c8bda8", build: gable },
@@ -260,10 +332,8 @@ export const ITEM_GROUPS: ItemGroup[] = ["Seating", "Tables", "Porch extras", "S
 /** Ready-arranged sets: [item, inches from the porch's west edge, inches from its north edge, turn]. */
 export interface ItemSet {
   id: string; name: string; pieces: [string, number, number, number][];
-  /** A real product: what the listing said on the day it was added. */
-  shop?: { store: string; url: string; price: string; was?: string; seen: string; size: string };
+  shop?: Shop;
 }
-const lowes = "https://www.lowes.com/pd/";
 export const ITEM_SETS: ItemSet[] = [
   { id: "lofka5", name: "Lofka 5-piece wicker sectional", pieces: [["lofka5_left", 14, 134, 180], ["lofka5_mid", 39.9, 134, 180], ["lofka5_right", 65.8, 134, 180], ["lofka5_ottoman", 14, 108, 180], ["lofka5_table", 52, 92, 0]],
     shop: { store: "Lowe's", price: "$289.99", was: "$399.99", seen: "Dec 26, 2026", size: "80″ sofa, 52″ deep with ottoman", url: lowes + "Lofka-5-Piece-Patio-Furniture-Set-All-Weather-Wicker-Outdoor-Conversation-Set-with-Removable-Cushions-Tempered-Glass-Table-2-Pillows-Gray/9144163" } },

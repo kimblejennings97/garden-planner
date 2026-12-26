@@ -401,6 +401,9 @@ function ItemDetails({ st, g, year, edit, swap, together, removeSet }: { togethe
       {product?.shop && (
         <p className="small">Part of the <b>{product.name}</b>. {product.shop.price} at {product.shop.store} on {product.shop.seen}{product.shop.was ? ` (regular ${product.shop.was})` : ""}. <a href={product.shop.url} target="_blank" rel="noreferrer">See the listing</a></p>
       )}
+      {item?.shop && (
+        <p className="small">{item.shop.price} at {item.shop.store} on {item.shop.seen}{item.shop.was ? ` (regular ${item.shop.was})` : ""}. {item.shop.note} <a href={item.shop.url} target="_blank" rel="noreferrer">See the listing</a></p>
+      )}
       {mates > 1 && (
         <div className="btns">
           <label className="check"><input type="checkbox" checked={!!st.together} onChange={(e) => together(e.target.checked)} /> Move the whole set together</label>
@@ -410,8 +413,9 @@ function ItemDetails({ st, g, year, edit, swap, together, removeSet }: { togethe
       {!fixture && !product && (
         <Row label="Try instead">
           <select value={st.item} onChange={(e) => swap(e.target.value)} aria-label="Try instead">
+            {shed && <optgroup label="Sheds at Lowe's">{ITEMS.filter((i) => i.shop).map((i) => <option key={i.id} value={i.id}>{i.name}, {i.shop!.price}</option>)}</optgroup>}
             {ITEM_GROUPS.filter((gr) => gr !== "Fixtures" && (gr === "Sheds") === shed).map((gr) => (
-              <optgroup key={gr} label={gr}>{ITEMS.filter((i) => i.group === gr && !i.partOf).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup>
+              <optgroup key={gr} label={gr === "Sheds" ? "Typical sizes" : gr}>{ITEMS.filter((i) => i.group === gr && !i.partOf && !i.shop).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup>
             ))}
           </select>
         </Row>
@@ -421,7 +425,7 @@ function ItemDetails({ st, g, year, edit, swap, together, removeSet }: { togethe
       <Row label="Depth (front to back)"><LengthField value={f.d} min={3} onCommit={(v) => edit((x) => resizeItem(x, f.w, Math.max(3, v)))} /></Row>
       {!item?.flat && <Row label="Height"><LengthField value={st.heightIn} min={6} onCommit={(v) => edit((x) => { x.heightIn = Math.max(6, v); })} /></Row>}
       <Row label="Colour"><input type="color" value={st.color ?? "#888888"} onChange={(e) => { const c = e.target.value; edit((x) => { x.color = c; }); }} /></Row>
-      {!fixture && !product && <p className="hint">Looking at a real one? Type in its size from the listing.</p>}
+      {!fixture && !product && !item?.shop && <p className="hint">Looking at a real one? Type in its size from the listing.</p>}
     </section>
   );
 }

@@ -5,8 +5,9 @@ import { areaPolygon, groundAt, groupOf, isActive, uid } from "./model";
 import { fmtLen } from "./format";
 import { ITEM_BY_ID, ITEM_SETS, type Item } from "./data/items";
 
+/** Undefined for a piece that has since been taken out of the catalogue; those are drawn as a plain box. */
 export const itemOf = (st: Structure): Item | undefined => (st.item ? ITEM_BY_ID.get(st.item) : undefined);
-export const isShed = (st: Structure) => itemOf(st)?.group === "Sheds";
+export const isShed = (st: Structure) => !!st.item?.startsWith("shed_");
 const mid = (pts: Pt[]): Pt => { const b = bbox(pts); return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }; };
 
 /** Four corners, back edge first, turned clockwise by `deg` (0 = front faces south, 90 = west, 270 = east). */

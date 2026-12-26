@@ -8,7 +8,7 @@ import {
 import { applyAuto, bbox, isSmooth, nodesToD, polylineLength, rectNodes, round1 } from "../geometry";
 import { SHAPES, flipNodes, shapeLike, sideDefaults, sidesOf, styleSide, type ShapeId, type SideStyle } from "../shapes";
 import { fmtLen, fmtSqFt } from "../format";
-import { fitNotes, itemFrame, itemOf, resizeItem, swapItem } from "../items";
+import { fitNotes, isShed, itemFrame, itemOf, resizeItem, swapItem } from "../items";
 import { ITEMS, ITEM_GROUPS, ITEM_SETS } from "../data/items";
 import { Check, LengthField, NumField, Row, Select, TextField } from "./Fields";
 import { sunClass, sunHoursAt, type AreaSun, type dayShadows } from "../sun";
@@ -392,7 +392,7 @@ function PathDetails({ w, edit }: { w: Walkway; edit: (fn: (w: Walkway) => void)
 const STRUCT_KINDS = ["house", "garage", "patio", "porch", "driveway", "ac_unit", "rain_barrel", "trellis_arch", "birdbath", "step", "spigot", "slab", "ramp", "other"] as const;
 /** A piece of furniture or a shed: try others in its place, set a real product's size, see whether it fits. */
 function ItemDetails({ st, g, year, edit, swap, together, removeSet, openDoors }: { openDoors: (on: boolean) => void; together: (on: boolean) => void; removeSet: () => void; st: Structure; g: Garden; year: number; edit: (fn: (s: Structure) => void) => void; swap: (id: string) => void }) {
-  const item = itemOf(st), f = itemFrame(st), fixture = item?.group === "Fixtures", shed = item?.group === "Sheds";
+  const item = itemOf(st), f = itemFrame(st), fixture = item?.group === "Fixtures", shed = isShed(st);
   const product = item?.partOf ? ITEM_SETS.find((s) => s.id === item.partOf) : undefined;
   const mates = st.set ? g.structures.filter((x) => x.set === st.set).length : 0;
   return (
@@ -407,8 +407,8 @@ function ItemDetails({ st, g, year, edit, swap, together, removeSet, openDoors }
       )}
       {shed && (
         <>
-          <label className="check"><input type="checkbox" checked={!!st.open} onChange={(e) => openDoors(e.target.checked)} /> Doors open (shows in 3D)</label>
-          <p className="small muted">{item?.inside ? `Inside: ${item.inside}. ` : "Inside is drawn with typical 3.5″ walls. "}The floor lines are 1 foot apart.</p>
+          {item && <label className="check"><input type="checkbox" checked={!!st.open} onChange={(e) => openDoors(e.target.checked)} /> Doors open (shows in 3D)</label>}
+          <p className="small muted">{item?.inside ? `Inside: ${item.inside}. The floor lines are 1 foot apart.` : "This shed is no longer in the list, so it shows as a plain box."}</p>
         </>
       )}
       {mates > 1 && (
@@ -417,12 +417,12 @@ function ItemDetails({ st, g, year, edit, swap, together, removeSet, openDoors }
           <button onClick={removeSet}>Remove the whole set</button>
         </div>
       )}
-      {!fixture && !product && (
+      {!fixture && !product && !shed && (
         <Row label="Try instead">
-          <select value={st.item} onChange={(e) => swap(e.target.value)} aria-label="Try instead">
-            {shed && <optgroup label="Sheds at Lowe's">{ITEMS.filter((i) => i.shop).sort((a, b) => parseFloat(a.shop!.price.slice(1)) - parseFloat(b.shop!.price.slice(1))).map((i) => <option key={i.id} value={i.id}>{i.name}, {i.shop!.price}</option>)}</optgroup>}
-            {ITEM_GROUPS.filter((gr) => gr !== "Fixtures" && (gr === "Sheds") === shed).map((gr) => (
-              <optgroup key={gr} label={gr === "Sheds" ? "Typical sizes" : gr}>{ITEMS.filter((i) => i.group === gr && !i.partOf && !i.shop).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup>
+          <select value={item ? st.item : ""} onChange={(e) => swap(e.target.value)} aria-label="Try instead">
+            {!item && <option value="" disabled>No longer in the list</option>}
+            {ITEM_GROUPS.filter((gr) => gr !== "Fixtures" && gr !== "Sheds").map((gr) => (
+              <optgroup key={gr} label={gr}>{ITEMS.filter((i) => i.group === gr && !i.partOf).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup>
             ))}
           </select>
         </Row>

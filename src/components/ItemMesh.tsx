@@ -47,17 +47,19 @@ function geometryOf(p: Part): THREE.BufferGeometry {
   return p.axis === "z" ? g : g.applyMatrix4(new THREE.Matrix4().set(0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1));
 }
 
+const plainBox = (w: number, d: number, h: number, c: string): Part => ({ k: "box", p: [0, h / 2, 0], s: [w, h, d], c });
+
 /** A piece of furniture, a shed or a door, built from its parts. */
 export function ItemMesh({ st, floor, selected, selColor, onClick, onDown }: { onDown?: (e: ThreeEvent<PointerEvent>) => void; st: Structure; floor: number; selected: boolean; selColor: string; onClick: (e: ThreeEvent<MouseEvent>) => void }) {
-  const item = itemOf(st)!, f = itemFrame(st), color = st.color ?? item.color;
-  const parts = useMemo(() => item.build(f.w, f.d, st.heightIn, color, st.open).map((p) => ({ p, geo: geometryOf(p) })), [item, f.w, f.d, st.heightIn, color, st.open]);
+  const item = itemOf(st), f = itemFrame(st), color = st.color ?? item?.color ?? "#8a8a88";
+  const parts = useMemo(() => (item?.build(f.w, f.d, st.heightIn, color, st.open) ?? [plainBox(f.w, f.d, st.heightIn, color)]).map((p) => ({ p, geo: geometryOf(p) })), [item, f.w, f.d, st.heightIn, color, st.open]);
   useEffect(() => () => parts.forEach((x) => x.geo.dispose()), [parts]);
   const r = Math.hypot(f.w, f.d) / 2 + 3;
   return (
     <group position={[f.c.x * FT, (floor + (st.baseIn ?? 0)) * FT, f.c.y * FT]} rotation={[0, (-f.deg * Math.PI) / 180, 0]} scale={FT} onClick={onClick} onPointerDown={onDown}
       onPointerOver={onDown && ((e) => { e.stopPropagation(); document.body.style.cursor = "grab"; })} onPointerOut={onDown && (() => { document.body.style.cursor = ""; })}>
       {parts.map(({ p, geo }, i) => (
-        <mesh key={i} geometry={geo} position={p.k === "sweep" ? [0, 0, 0] : p.p} rotation={p.k === "sweep" ? [0, 0, 0] : (p.r ?? [0, 0, 0])} castShadow={!item.flat} receiveShadow>
+        <mesh key={i} geometry={geo} position={p.k === "sweep" ? [0, 0, 0] : p.p} rotation={p.k === "sweep" ? [0, 0, 0] : (p.r ?? [0, 0, 0])} castShadow={!item?.flat} receiveShadow>
           {p.k !== "sweep" && p.m === "glass"
             ? <meshStandardMaterial color={p.c} roughness={0.08} metalness={0.35} />
             : p.k !== "sweep" && p.m === "wicker"
